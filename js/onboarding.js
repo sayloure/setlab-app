@@ -1,0 +1,930 @@
+// Интерактивный чат-онбординг и конструктор планов SETLAB (в стиле StayActive Vita)
+
+const GOAL_ITEMS = [
+  { id: 'lose_fat', label: 'Похудеть', icon: '📉' },
+  { id: 'build_muscle', label: 'Набрать мышцы', icon: '💪' },
+  { id: 'get_stronger', label: 'Стать сильнее', icon: '🏋️' },
+  { id: 'stamina', label: 'Выносливость', icon: '⚡' },
+  { id: 'health', label: 'Здоровье и тонус', icon: '❤️' },
+  { id: 'mobility', label: 'Подвижность', icon: '🧘' }
+];
+
+const EXP_ITEMS = [
+  { id: 'beginner', title: 'Новичок', sub: 'Только начинаю или был большой перерыв' },
+  { id: 'intermediate', title: 'Средний уровень', sub: 'Знаю базовую технику, тренируюсь регулярно' },
+  { id: 'advanced', title: 'Опытный', sub: 'Уверенный стаж в зале, работаю на прогрессию' }
+];
+
+const FIT_ITEMS = [
+  { id: 'out_of_shape', title: 'Не в форме', sub: 'Нужен плавный старт' },
+  { id: 'somewhat_active', title: 'Умеренно активен', sub: 'Выдержу среднюю нагрузку' },
+  { id: 'fairly_fit', title: 'В хорошей форме', sub: 'Тренируюсь стабильно' },
+  { id: 'very_fit', title: 'Отличная форма', sub: 'Готов к высокой интенсивности' }
+];
+
+const SPLIT_ITEMS = [
+  { id: 'auto', title: 'Пусть решит ИИ', badge: 'Рекомендуем', sub: 'Подберу оптимальный сплит под твои дни и цели' },
+  { id: 'ppl', title: 'Push / Pull / Legs', badge: 'Классика', sub: 'Жимовые мышцы · Тяговые мышцы · Ноги' },
+  { id: 'upper_lower', title: 'Верх / Низ (Upper/Lower)', badge: 'Баланс', sub: 'Чередование верха тела и ног' },
+  { id: 'full_body', title: 'Всё тело (Full Body)', badge: '3 дня', sub: 'Проработка всех основных групп за тренировку' },
+  { id: 'custom', title: 'Свой сплит', badge: 'Свободный', sub: 'Укажешь пожелания по дням в заметке' }
+];
+
+let obHistory = [];
+let obCurrentStep = 'mode';
+let obDraft = JSON.parse(JSON.stringify(state.profile));
+let todayFocusInput = 'Всё тело, 45 минут';
+
+const STEP_FLOW_PLAN = [
+  'mode', 'experience', 'fitness', 'goals', 'body', 'lifestyle',
+  'injuries', 'schedule', 'duration', 'equipment', 'split', 'finishing', 'notes', 'blueprint'
+];
+
+const STEP_FLOW_TODAY = [
+  'mode', 'today_focus', 'duration', 'equipment', 'blueprint'
+];
+
+function openOnboarding(canCancel = false, startStep = 'mode') {
+  obDraft = JSON.parse(JSON.stringify(state.profile));
+  obHistory = [];
+  obCurrentStep = startStep;
+
+  document.getElementById('onboarding-screen').classList.remove('hidden');
+  document.getElementById('main-app').classList.add('hidden');
+  document.getElementById('main-header').classList.add('hidden');
+  document.getElementById('bottom-nav').classList.add('hidden');
+  document.getElementById('ob-close-btn').classList.toggle('hidden', !canCancel);
+
+  const feed = document.getElementById('ob-chat-feed');
+  feed.innerHTML = '';
+
+  if (startStep === 'blueprint') {
+    addCoachMsg('Вот твой текущий профиль. Нажми на любой блок, чтобы изменить, или сгенерируй новый план.');
+    renderObStep('blueprint', false);
+  } else {
+    addCoachMsg('Привет! Я твой ИИ-тренер SETLAB. С чего начнём?');
+    renderObStep('mode', false);
+  }
+}
+
+function closeOnboarding() {
+  document.getElementById('onboarding-screen').classList.add('hidden');
+  document.getElementById('main-app').classList.remove('hidden');
+  document.getElementById('main-header').classList.remove('hidden');
+  document.getElementById('bottom-nav').classList.remove('hidden');
+}
+
+function addCoachMsg(text) {
+  const feed = document.getElementById('ob-chat-feed');
+  const div = document.createElement('div');
+  div.className = 'flex items-start gap-2.5 animate-msg';
+  div.innerHTML = `
+    <div class="w-7 h-7 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-300 flex items-center justify-center font-black text-zinc-950 text-[10px] shrink-0 mt-0.5">AI</div>
+    <div class="bg-[#161a22] border border-zinc-800/80 text-zinc-100 text-xs leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-tl-sm max-w-[85%]">
+      ${text}
+    </div>
+  `;
+  feed.appendChild(div);
+  feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+}
+
+function addUserMsg(text) {
+  const feed = document.getElementById('ob-chat-feed');
+  const div = document.createElement('div');
+  div.className = 'flex justify-end animate-msg';
+  div.innerHTML = `
+    <div class="bg-emerald-500 text-zinc-950 font-semibold text-xs leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-tr-sm max-w-[82%] shadow-md shadow-emerald-950/30">
+      ${text}
+    </div>
+  `;
+  feed.appendChild(div);
+  feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+}
+
+function updateObProgress() {
+  const flow = obDraft.mode === 'today' ? STEP_FLOW_TODAY : STEP_FLOW_PLAN;
+  const idx = Math.max(flow.indexOf(obCurrentStep), 0);
+  const pct = Math.min(Math.round(((idx + 1) / flow.length) * 100), 100);
+  document.getElementById('ob-progress-line').style.width = `${pct}%`;
+  document.getElementById('ob-back-btn').classList.toggle('hidden', obHistory.length === 0);
+
+  const stageNames = {
+    mode: 'Выбор формата',
+    today_focus: 'Тренировка на сегодня',
+    experience: 'Опыт тренировок',
+    fitness: 'Текущая форма',
+    goals: 'Цели',
+    body: 'Параметры тела',
+    lifestyle: 'Режим и восстановление',
+    injuries: 'Безопасность',
+    schedule: 'График недели',
+    duration: 'Длительность',
+    equipment: 'Оборудование',
+    split: 'Структура сплита',
+    finishing: 'Кардио и разминка',
+    notes: 'Пожелания',
+    blueprint: 'Твой чертёж плана'
+  };
+  document.getElementById('ob-stage-subtitle').textContent = stageNames[obCurrentStep] || 'Настройка';
+}
+
+function goToStep(nextStep, userAnswerText, coachQuestionText) {
+  if (userAnswerText) addUserMsg(userAnswerText);
+  obHistory.push(obCurrentStep);
+  obCurrentStep = nextStep;
+  if (coachQuestionText) {
+    setTimeout(() => addCoachMsg(coachQuestionText), 120);
+  }
+  renderObStep(nextStep, true);
+  haptic('light');
+}
+
+function obGoBack() {
+  if (obHistory.length === 0) return;
+  const prev = obHistory.pop();
+  obCurrentStep = prev;
+  renderObStep(prev, true);
+  haptic('light');
+}
+
+function renderObStep(step, animate = true) {
+  updateObProgress();
+  const box = document.getElementById('ob-sheet-content');
+  if (animate) {
+    box.classList.remove('animate-sheet');
+    void box.offsetWidth;
+    box.classList.add('animate-sheet');
+  }
+
+  // 1. Выбор режима старта
+  if (step === 'mode') {
+    box.innerHTML = `
+      <div class="space-y-2.5">
+        <button onclick="selectObMode('today')" class="w-full text-left p-3.5 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800/90 border border-zinc-800 flex items-center gap-3.5 transition">
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-lg shrink-0">⚡</div>
+          <div class="flex-1">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold text-white">Тренировка на сегодня</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold">БЫСТРО</span>
+            </div>
+            <p class="text-xs text-zinc-400 mt-0.5">Одна тренировка прямо сейчас под твои задачи и инвентарь</p>
+          </div>
+        </button>
+
+        <button onclick="selectObMode('plan')" class="w-full text-left p-3.5 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800/90 border border-emerald-500/40 flex items-center gap-3.5 transition">
+          <div class="w-11 h-11 rounded-xl bg-emerald-500 text-zinc-950 flex items-center justify-center text-lg font-bold shrink-0">📅</div>
+          <div class="flex-1">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-bold text-white">План на 4 недели</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500 text-zinc-950 font-bold">ПРОГРЕССИЯ</span>
+            </div>
+            <p class="text-xs text-zinc-400 mt-0.5">Полноценный цикл с расписанием и ростом рабочих весов</p>
+          </div>
+        </button>
+
+        <button onclick="createBlankCustomWorkout()" class="w-full text-left p-3 rounded-2xl bg-zinc-950 border border-zinc-800/80 flex items-center gap-3 transition">
+          <div class="w-9 h-9 rounded-xl bg-zinc-900 flex items-center justify-center text-sm shrink-0">✏️</div>
+          <div>
+            <div class="text-xs font-bold text-zinc-200">Свободная тренировка без плана</div>
+            <div class="text-[11px] text-zinc-500">Записывай упражнения по ходу занятия</div>
+          </div>
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // Быстрый фокус на сегодня
+  if (step === 'today_focus') {
+    const quickTags = ['Всё тело (Full Body)', 'Грудь и трицепс', 'Спина и бицепс', 'Ноги и плечи', 'Памп верха тела'];
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="text-xs font-semibold text-zinc-300">Что тренируем сегодня?</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${quickTags.map(tag => `
+            <button onclick="document.getElementById('today-focus-val').value='${tag}'"
+              class="text-xs px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 hover:border-emerald-500">
+              ${tag}
+            </button>
+          `).join('')}
+        </div>
+        <input id="today-focus-val" type="text" value="${todayFocusInput}" placeholder="Или впиши свой запрос..."
+          class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-emerald-500" />
+        <button onclick="submitTodayFocus()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 2. Опыт
+  if (step === 'experience') {
+    box.innerHTML = `
+      <div class="space-y-2.5">
+        ${EXP_ITEMS.map(item => `
+          <button onclick="pickExperience('${item.id}', '${item.title}')"
+            class="w-full text-left p-3.5 rounded-2xl border transition flex items-center justify-between ${obDraft.experience === item.id ? 'bg-emerald-500/15 border-emerald-500 text-white' : 'bg-zinc-900 border-zinc-800 text-zinc-200'}">
+            <div>
+              <div class="text-sm font-bold">${item.title}</div>
+              <div class="text-xs text-zinc-400 mt-0.5">${item.sub}</div>
+            </div>
+            <span class="text-emerald-400 font-bold">${obDraft.experience === item.id ? '✓' : '›'}</span>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  // 3. Текущая форма
+  if (step === 'fitness') {
+    box.innerHTML = `
+      <div class="grid grid-cols-2 gap-2.5">
+        ${FIT_ITEMS.map(item => `
+          <button onclick="pickFitness('${item.id}', '${item.title}')"
+            class="text-left p-3.5 rounded-2xl border transition ${obDraft.fitnessLevel === item.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+            <div class="text-xs font-bold text-white">${item.title}</div>
+            <div class="text-[11px] text-zinc-400 mt-1">${item.sub}</div>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  // 4. Цели (до 3 штук)
+  if (step === 'goals') {
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between text-[11px] text-zinc-400">
+          <span>Выбери до 3 целей (№1 — основная)</span>
+          <span class="text-emerald-400 font-semibold">${obDraft.goals.length} / 3</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          ${GOAL_ITEMS.map(g => {
+            const idx = obDraft.goals.indexOf(g.id);
+            const active = idx !== -1;
+            return `
+              <button onclick="toggleObGoal('${g.id}')"
+                class="p-3 rounded-2xl border text-left transition relative ${active ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+                <div class="flex items-center justify-between">
+                  <span class="text-base">${g.icon}</span>
+                  ${active ? `<span class="w-5 h-5 rounded-full bg-emerald-500 text-zinc-950 text-[11px] font-black flex items-center justify-center">${idx + 1}</span>` : ''}
+                </div>
+                <div class="text-xs font-bold text-white mt-2">${g.label}</div>
+                ${idx === 0 ? '<div class="text-[10px] text-emerald-400">Главная цель</div>' : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+        <button onclick="submitGoals()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 5. Антропометрия
+  if (step === 'body') {
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="obDraft.gender='male'; renderObStep('body', false)"
+            class="py-2.5 rounded-xl border text-xs font-bold ${obDraft.gender === 'male' ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}">
+            Мужчина
+          </button>
+          <button onclick="obDraft.gender='female'; renderObStep('body', false)"
+            class="py-2.5 rounded-xl border text-xs font-bold ${obDraft.gender === 'female' ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}">
+            Женщина
+          </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+            <label class="text-[10px] text-zinc-400 block">Возраст</label>
+            <input id="ob-in-age" type="number" value="${obDraft.age}" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+            <label class="text-[10px] text-zinc-400 block">Рост (см)</label>
+            <input id="ob-in-height" type="number" value="${obDraft.height}" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+            <label class="text-[10px] text-zinc-400 block">Текущий вес (кг)</label>
+            <input id="ob-in-weight" type="number" step="0.5" value="${obDraft.weight}" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2.5">
+            <label class="text-[10px] text-zinc-400 block">Целевой вес (кг)</label>
+            <input id="ob-in-target" type="number" step="0.5" value="${obDraft.targetWeight}" class="w-full bg-transparent text-base font-bold text-emerald-400 outline-none mt-0.5" />
+          </div>
+        </div>
+
+        <button onclick="submitBody()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 6. Образ жизни: сон, шаги, стресс
+  if (step === 'lifestyle') {
+    const sleepOpts = ['<5ч', '5-6ч', '6-7ч', '7-8ч', '8+ч'];
+    const stepOpts = [
+      { id: '3k', label: '≈ 3k шагов', sub: 'Сидячая работа' },
+      { id: '6k', label: '≈ 6k шагов', sub: 'Немного ходьбы' },
+      { id: '10k', label: '≈ 10k шагов', sub: 'Активный день' },
+      { id: '15k', label: '15k+ шагов', sub: 'Весь день на ногах' }
+    ];
+    const stressOpts = [
+      { id: 'calm', label: 'Спокойно' },
+      { id: 'some', label: 'Умеренный' },
+      { id: 'high', label: 'Высокий' }
+    ];
+
+    box.innerHTML = `
+      <div class="space-y-3.5">
+        <div>
+          <div class="text-xs text-zinc-400 mb-1.5">Сколько часов обычно спишь?</div>
+          <div class="grid grid-cols-5 gap-1.5">
+            ${sleepOpts.map(s => `
+              <button onclick="obDraft.sleep='${s}'; renderObStep('lifestyle', false)"
+                class="py-2 rounded-xl border text-xs font-bold ${obDraft.sleep === s ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 border-zinc-800 text-zinc-300'}">
+                ${s}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div class="text-xs text-zinc-400 mb-1.5">Активность вне зала</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${stepOpts.map(st => `
+              <button onclick="obDraft.activity='${st.id}'; renderObStep('lifestyle', false)"
+                class="p-2.5 rounded-xl border text-left ${obDraft.activity === st.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+                <div class="text-xs font-bold text-white">${st.label}</div>
+                <div class="text-[10px] text-zinc-400">${st.sub}</div>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div class="text-xs text-zinc-400 mb-1.5">Уровень стресса за неделю</div>
+          <div class="grid grid-cols-3 gap-1.5">
+            ${stressOpts.map(sr => `
+              <button onclick="obDraft.stress='${sr.id}'; renderObStep('lifestyle', false)"
+                class="py-2 rounded-xl border text-xs font-semibold ${obDraft.stress === sr.id ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-300'}">
+                ${sr.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <button onclick="submitLifestyle()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 7. Травмы и ограничения
+  if (step === 'injuries') {
+    const injuryChips = ['Без ограничений', 'Беречь поясницу', 'Беречь колени', 'Дискомфорт в плечах'];
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="flex flex-wrap gap-1.5">
+          ${injuryChips.map(ch => `
+            <button onclick="document.getElementById('ob-in-inj').value='${ch === 'Без ограничений' ? '' : ch}'"
+              class="text-xs px-3 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-200 hover:border-emerald-500">
+              ${ch}
+            </button>
+          `).join('')}
+        </div>
+        <input id="ob-in-inj" type="text" value="${obDraft.injuries || ''}" placeholder="Если есть нюансы по здоровью — напиши здесь"
+          class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white outline-none focus:border-emerald-500" />
+        <button onclick="submitInjuries()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 8. График дней недели
+  if (step === 'schedule') {
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-zinc-400">Твоя неделя</span>
+          <span class="text-xs font-bold text-emerald-400">
+            ${obDraft.flexibleDays ? `${obDraft.frequency} дн. (выберет ИИ)` : `${obDraft.days.length} дн. выбрано`}
+          </span>
+        </div>
+
+        <div class="grid grid-cols-7 gap-1.5">
+          ${WEEK_DAYS.map(d => {
+            const active = !obDraft.flexibleDays && obDraft.days.includes(d);
+            return `
+              <button onclick="toggleScheduleDay('${d}')"
+                class="py-3 rounded-xl border text-xs font-bold transition ${active ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}">
+                ${d}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <div class="p-3 rounded-2xl bg-zinc-900 border border-zinc-800 flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold text-white">Гибкий график (ИИ решит сам)</div>
+            <div class="text-[11px] text-zinc-400">Распределю дни для лучшего восстановления</div>
+          </div>
+          <button onclick="obDraft.flexibleDays = !obDraft.flexibleDays; renderObStep('schedule', false)"
+            class="w-11 h-6 rounded-full transition p-0.5 ${obDraft.flexibleDays ? 'bg-emerald-500' : 'bg-zinc-700'}">
+            <div class="w-5 h-5 rounded-full bg-white transition transform ${obDraft.flexibleDays ? 'translate-x-5' : ''}"></div>
+          </button>
+        </div>
+
+        ${obDraft.flexibleDays ? `
+          <div class="grid grid-cols-4 gap-1.5">
+            ${[2, 3, 4, 5].map(f => `
+              <button onclick="obDraft.frequency=${f}; renderObStep('schedule', false)"
+                class="py-2 rounded-xl border text-xs font-bold ${obDraft.frequency === f ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}">
+                ${f} дня
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        <button onclick="submitSchedule()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 9. Длительность тренировки
+  if (step === 'duration') {
+    const durOpts = [
+      { id: '20-30', title: '20–30 мин', sub: 'Быстро и интенсивно (~4 упр.)' },
+      { id: '30-45', title: '30–45 мин', sub: 'Сфокусированно (~5 упр.)' },
+      { id: '45-60', title: '45–60 мин', sub: 'Оптимальный баланс (~6 упр.)' },
+      { id: '60+', title: '60+ мин', sub: 'Объёмная проработка (~7 упр.)' }
+    ];
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="grid grid-cols-2 gap-2">
+          ${durOpts.map(d => `
+            <button onclick="obDraft.duration='${d.id}'; renderObStep('duration', false)"
+              class="p-3.5 rounded-2xl border text-left transition ${obDraft.duration === d.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+              <div class="text-sm font-bold text-white">${d.title}</div>
+              <div class="text-[11px] text-zinc-400 mt-0.5">${d.sub}</div>
+            </button>
+          `).join('')}
+        </div>
+        <button onclick="submitDuration()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 10. Оборудование с быстрыми пресетами
+  if (step === 'equipment') {
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="grid grid-cols-3 gap-1.5">
+          ${Object.entries(EQUIPMENT_PRESETS).map(([key, preset]) => `
+            <button onclick="applyEqPreset('${key}')"
+              class="p-2 rounded-xl bg-zinc-900 border border-zinc-800 hover:border-emerald-500 text-center">
+              <div class="text-[11px] font-bold text-white">${preset.label}</div>
+              <div class="text-[10px] text-zinc-400">${preset.items.length} поз.</div>
+            </button>
+          `).join('')}
+        </div>
+
+        <div class="grid grid-cols-2 gap-1.5 max-h-44 overflow-y-auto no-scrollbar">
+          ${ALL_EQUIPMENT_ITEMS.map(item => {
+            const active = obDraft.equipment.includes(item);
+            return `
+              <button onclick="toggleDraftEq('${item}')"
+                class="p-2.5 rounded-xl border text-left text-xs font-medium flex items-center justify-between ${active ? 'bg-emerald-500/15 border-emerald-500 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+                <span class="truncate pr-1">${item}</span>
+                <span class="text-emerald-400 text-xs">${active ? '✓' : ''}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <button onclick="submitEquipment()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить (${obDraft.equipment.length} выбрано) →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 11. Выбор сплита (как на скрине StayActive)
+  if (step === 'split') {
+    box.innerHTML = `
+      <div class="space-y-2">
+        ${SPLIT_ITEMS.map(sp => `
+          <button onclick="pickSplit('${sp.id}', '${sp.title}')"
+            class="w-full text-left p-3 rounded-2xl border transition ${obDraft.splitStyle === sp.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-white">${sp.title}</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-800 text-emerald-400 font-semibold">${sp.badge}</span>
+            </div>
+            <p class="text-[11px] text-zinc-400 mt-1">${sp.sub}</p>
+          </button>
+        `).join('')}
+      </div>
+    `;
+    return;
+  }
+
+  // 12. Кардио и разминка
+  if (step === 'finishing') {
+    const cardioOpts = [
+      { id: 'ai_picks', label: 'Подберёт ИИ' },
+      { id: 'finisher', label: 'В конце силовой' },
+      { id: 'own_days', label: 'Отдельный день' },
+      { id: 'none', label: 'Без кардио' }
+    ];
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <div class="text-xs font-bold text-white mb-1.5">Кардио в плане</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${cardioOpts.map(c => `
+              <button onclick="obDraft.cardio='${c.id}'; renderObStep('finishing', false)"
+                class="py-2.5 px-3 rounded-xl border text-xs font-semibold ${obDraft.cardio === c.id ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-300'}">
+                ${c.label}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div>
+          <div class="text-xs font-bold text-white mb-1.5">Разминка перед тренировкой</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button onclick="obDraft.warmups='auto'; renderObStep('finishing', false)"
+              class="py-2.5 rounded-xl border text-xs font-semibold ${obDraft.warmups === 'auto' ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-300'}">
+              Добавить разминку
+            </button>
+            <button onclick="obDraft.warmups='skip'; renderObStep('finishing', false)"
+              class="py-2.5 rounded-xl border text-xs font-semibold ${obDraft.warmups === 'skip' ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-900 border-zinc-800 text-zinc-300'}">
+              Сразу к делу
+            </button>
+          </div>
+        </div>
+
+        <button onclick="submitFinishing()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Продолжить →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 13. Исключения и заметка
+  if (step === 'notes') {
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div>
+          <label class="text-xs text-zinc-400 block mb-1">Какие упражнения убрать из плана? (если есть)</label>
+          <input id="ob-in-excl" type="text" value="${obDraft.excludedExercises || ''}" placeholder="Например: без приседаний со штангой и берпи"
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-emerald-500" />
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400 block mb-1">Личная заметка для ИИ-тренера</label>
+          <input id="ob-in-note" type="text" value="${obDraft.extraNote || ''}" placeholder="Например: хочу акцент на широчайшие и среднюю дельту"
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white outline-none focus:border-emerald-500" />
+        </div>
+        <button onclick="submitNotes()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+          Показать чертёж плана →
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  // 14. Финальный чертёж (Blueprint) перед генерацией
+  if (step === 'blueprint') {
+    const goalNames = obDraft.goals.map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id).join(', ');
+    const splitName = SPLIT_ITEMS.find(s => s.id === obDraft.splitStyle)?.title || 'Авто';
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const usedToday = state.dailyGenerations.date === todayStr ? state.dailyGenerations.count : 0;
+
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="bg-zinc-900/90 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between border-b border-zinc-800 pb-2">
+            <span class="font-bold text-white">Чертёж твоей программы</span>
+            <span class="text-[11px] text-emerald-400">${obDraft.mode === 'today' ? '1 тренировка' : 'Цикл 4 недели'}</span>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="renderObStep('body', true)" class="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200">
+              ${obDraft.gender === 'male' ? 'М' : 'Ж'}, ${obDraft.age} л · ${obDraft.height} см · ${obDraft.weight}→${obDraft.targetWeight} кг
+            </button>
+            <button onclick="renderObStep('goals', true)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300">
+              🎯 ${goalNames}
+            </button>
+            <button onclick="renderObStep('schedule', true)" class="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200">
+              📅 ${obDraft.flexibleDays ? `${obDraft.frequency} дн/нед (Авто)` : obDraft.days.join(', ')} · ${obDraft.duration} мин
+            </button>
+            <button onclick="renderObStep('split', true)" class="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200">
+              🧩 ${splitName}
+            </button>
+            <button onclick="renderObStep('equipment', true)" class="px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200">
+              🏋️ Инвентарь: ${obDraft.equipment.length} поз.
+            </button>
+          </div>
+        </div>
+
+        <div id="ob-gen-status" class="text-[11px] text-center text-zinc-400 min-h-[16px]">
+          Генераций сегодня: ${usedToday}
+        </div>
+
+        <button id="ob-generate-final-btn" onclick="runPlanGeneration()"
+          class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/40 transition">
+          ✨ Сгенерировать план с ИИ
+        </button>
+      </div>
+    `;
+  }
+}
+
+// Обработчики шагов онбординга
+function selectObMode(mode) {
+  obDraft.mode = mode;
+  if (mode === 'today') {
+    goToStep('today_focus', 'Тренировка на сегодня', 'Отлично! На чём сфокусируемся сегодня?');
+  } else {
+    goToStep('experience', 'План на 4 недели', 'Супер. Какой у тебя опыт силовых тренировок?');
+  }
+}
+
+function submitTodayFocus() {
+  todayFocusInput = document.getElementById('today-focus-val').value.trim() || 'Всё тело';
+  goToStep('duration', todayFocusInput, 'Сколько времени есть на тренировку?');
+}
+
+function pickExperience(id, title) {
+  obDraft.experience = id;
+  goToStep('fitness', title, 'Как оценишь свою текущую физическую форму?');
+}
+
+function pickFitness(id, title) {
+  obDraft.fitnessLevel = id;
+  goToStep('goals', title, 'Чего хочешь добиться в первую очередь? Выбери до 3 целей.');
+}
+
+function toggleObGoal(id) {
+  if (obDraft.goals.includes(id)) {
+    if (obDraft.goals.length > 1) {
+      obDraft.goals = obDraft.goals.filter(g => g !== id);
+    }
+  } else if (obDraft.goals.length < 3) {
+    obDraft.goals.push(id);
+  }
+  renderObStep('goals', false);
+  haptic('light');
+}
+
+function submitGoals() {
+  const names = obDraft.goals.map(id => GOAL_ITEMS.find(g => g.id === id)?.label).join(', ');
+  goToStep('body', names, 'Укажи параметры тела, чтобы я точнее подбирал рабочие веса.');
+}
+
+function submitBody() {
+  obDraft.age = Number(document.getElementById('ob-in-age').value) || 26;
+  obDraft.height = Number(document.getElementById('ob-in-height').value) || 180;
+  obDraft.weight = Number(document.getElementById('ob-in-weight').value) || 80;
+  obDraft.targetWeight = Number(document.getElementById('ob-in-target').value) || obDraft.weight;
+  goToStep(
+    'lifestyle',
+    `${obDraft.height} см, ${obDraft.weight} кг → цель ${obDraft.targetWeight} кг`,
+    'Восстановление решает половину успеха. Как обстоят дела со сном, шагами и стрессом?'
+  );
+}
+
+function submitLifestyle() {
+  goToStep(
+    'injuries',
+    `Сон ${obDraft.sleep}, активность ~${obDraft.activity}`,
+    'Есть ли травмы или суставы, которые нужно поберечь?'
+  );
+}
+
+function submitInjuries() {
+  obDraft.injuries = document.getElementById('ob-in-inj').value.trim();
+  goToStep(
+    'schedule',
+    obDraft.injuries || 'Без ограничений',
+    'В какие дни недели планируешь тренироваться?'
+  );
+}
+
+function toggleScheduleDay(day) {
+  obDraft.flexibleDays = false;
+  if (obDraft.days.includes(day)) {
+    if (obDraft.days.length > 1) obDraft.days = obDraft.days.filter(d => d !== day);
+  } else {
+    obDraft.days.push(day);
+  }
+  obDraft.frequency = obDraft.days.length;
+  renderObStep('schedule', false);
+  haptic('light');
+}
+
+function submitSchedule() {
+  const txt = obDraft.flexibleDays
+    ? `${obDraft.frequency} дн/нед (гибкий график)`
+    : `${obDraft.days.length} дн: ${obDraft.days.join(', ')}`;
+  goToStep('duration', txt, 'Сколько времени готова занять одна сессия?');
+}
+
+function submitDuration() {
+  goToStep('equipment', `${obDraft.duration} мин`, 'Какое оборудование есть в твоём распоряжении?');
+}
+
+function applyEqPreset(key) {
+  obDraft.equipment = [...EQUIPMENT_PRESETS[key].items];
+  renderObStep('equipment', false);
+  haptic('light');
+}
+
+function toggleDraftEq(item) {
+  if (obDraft.equipment.includes(item)) {
+    obDraft.equipment = obDraft.equipment.filter(i => i !== item);
+  } else {
+    obDraft.equipment.push(item);
+  }
+  renderObStep('equipment', false);
+  haptic('light');
+}
+
+function submitEquipment() {
+  if (obDraft.equipment.length === 0) obDraft.equipment = ['Свой вес'];
+  if (obDraft.mode === 'today') {
+    goToStep('blueprint', `Инвентарь: ${obDraft.equipment.length} поз.`, 'Чертёж тренировки готов. Запускаем сборку?');
+  } else {
+    goToStep('split', `Инвентарь: ${obDraft.equipment.length} поз.`, 'Как организовать твои тренировочные дни?');
+  }
+}
+
+function pickSplit(id, title) {
+  obDraft.splitStyle = id;
+  goToStep('finishing', title, 'Последние штрихи: что насчёт кардио и разминки?');
+}
+
+function submitFinishing() {
+  goToStep('notes', `Кардио: ${obDraft.cardio}, разминка: ${obDraft.warmups}`, 'Есть упражнения, которые точно не хочешь делать, или особые пожелания?');
+}
+
+function submitNotes() {
+  obDraft.excludedExercises = document.getElementById('ob-in-excl').value.trim();
+  obDraft.extraNote = document.getElementById('ob-in-note').value.trim();
+  goToStep('blueprint', obDraft.extraNote || 'Всё готово', 'Отлично! Проверь сводку и жми генерацию.');
+}
+
+function createBlankCustomWorkout() {
+  const customPlan = {
+    id: `plan_${Date.now()}`,
+    title: 'Свободная тренировка',
+    type: 'custom',
+    createdAt: new Date().toLocaleDateString('ru-RU'),
+    weeksCount: 1,
+    weeks: [{
+      weekNumber: 1,
+      days: [{
+        dayName: 'Сегодня',
+        focus: 'Своя программа',
+        exercises: [{
+          id: `ex_${Date.now()}`,
+          name: 'Жим гантелей лёжа',
+          muscle: 'Грудь',
+          lastResult: 'Свободная запись',
+          sets: [{ weight: 20, reps: 10, done: false }]
+        }]
+      }]
+    }]
+  };
+
+  state.plans.unshift(customPlan);
+  state.activePlanId = customPlan.id;
+  state.activeWeek = 0;
+  state.activeDay = 0;
+  state.onboarded = true;
+  saveState();
+  closeOnboarding();
+  renderAll();
+  haptic('success');
+}
+
+async function runPlanGeneration() {
+  const btn = document.getElementById('ob-generate-final-btn');
+  const statusEl = document.getElementById('ob-gen-status');
+  btn.disabled = true;
+  btn.textContent = 'ИИ собирает программу...';
+  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
+  statusEl.textContent = 'Подбираю упражнения, сплит, подходы и рабочие веса...';
+
+  try {
+    const isToday = obDraft.mode === 'today';
+    const goalNames = obDraft.goals.map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id).join(', ');
+    const daysRule = isToday
+      ? 'Составь ОДНУ тренировку на сегодня (dayName: "Сегодня").'
+      : (obDraft.flexibleDays
+        ? `Выбери сам ${obDraft.frequency} оптимальных дня недели (Пн-Вс).`
+        : `Используй строго дни: ${obDraft.days.join(', ')}.`);
+
+    const promptUser = isToday
+      ? `Разовая тренировка на сегодня. Фокус: ${todayFocusInput}. Длительность: ${obDraft.duration} мин. Пол: ${obDraft.gender}, вес ${obDraft.weight} кг, опыт ${obDraft.experience}. Оборудование: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}.`
+      : `Анкета: пол ${obDraft.gender}, ${obDraft.age} лет, рост ${obDraft.height} см, вес ${obDraft.weight} кг (цель ${obDraft.targetWeight} кг). Опыт: ${obDraft.experience}, форма: ${obDraft.fitnessLevel}. Цели (по приоритету): ${goalNames}. Сон: ${obDraft.sleep}, шаги: ${obDraft.activity}, стресс: ${obDraft.stress}. ${daysRule} Длительность: ${obDraft.duration} мин. Стиль сплита: ${obDraft.splitStyle}. Кардио: ${obDraft.cardio}, разминка: ${obDraft.warmups}. Оборудование: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}. Исключить: ${obDraft.excludedExercises || 'нет'}. Пожелания: ${obDraft.extraNote || 'нет'}.`;
+
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: 'Ты профессиональный персональный тренер. Отвечай ТОЛЬКО валидным JSON без markdown-пояснений: {"planTitle":"Короткое название плана","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","muscle":"Мышечная группа","weight":25,"reps":10,"setsCount":3}]}]}'
+      },
+      { role: 'user', content: promptUser }
+    ], 0.5);
+
+    if (!Array.isArray(parsed?.days) || parsed.days.length === 0) {
+      throw new Error('ИИ вернул пустой план. Нажми ещё раз.');
+    }
+
+    const weeksCount = isToday ? 1 : 4;
+    const weeks = Array.from({ length: weeksCount }, (_, wIdx) => {
+      const weekNum = wIdx + 1;
+      return {
+        weekNumber: weekNum,
+        days: parsed.days.map((d, dIdx) => ({
+          dayName: String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`),
+          focus: String(d.focus || 'Тренировка'),
+          exercises: (d.exercises || []).map((ex, exIdx) => {
+            const baseW = Number(ex.weight) || 20;
+            const baseR = Number(ex.reps) || 10;
+            const baseSets = Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
+            // Прогрессия по неделям: рост веса/повторений и +1 подход на 3-й неделе для ключевых упражнений
+            const progWeight = weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2;
+            const progReps = weekNum === 4 ? baseR : baseR + (weekNum - 1);
+            const progSets = (weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+
+            return {
+              id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
+              name: String(ex.name || 'Упражнение'),
+              muscle: String(ex.muscle || 'Мышцы'),
+              lastResult: isToday ? `Цель: ${progWeight} кг × ${progReps}` : `Нед ${weekNum} · План: ${progWeight} кг × ${progReps}`,
+              sets: Array.from({ length: progSets }, () => ({
+                weight: progWeight,
+                reps: progReps,
+                done: false
+              }))
+            };
+          })
+        }))
+      };
+    });
+
+    const newPlan = {
+      id: `plan_${Date.now()}`,
+      title: String(parsed.planTitle || (isToday ? `Тренировка · ${todayFocusInput}` : 'Персональный цикл (4 нед.)')),
+      type: isToday ? 'today' : 'plan',
+      createdAt: new Date().toLocaleDateString('ru-RU'),
+      weeksCount,
+      weeks
+    };
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (state.dailyGenerations.date !== todayStr) {
+      state.dailyGenerations = { date: todayStr, count: 1 };
+    } else {
+      state.dailyGenerations.count += 1;
+    }
+
+    state.profile = obDraft;
+    state.plans.unshift(newPlan);
+    state.activePlanId = newPlan.id;
+    state.activeWeek = 0;
+    state.activeDay = 0;
+    state.onboarded = true;
+
+    saveState();
+    closeOnboarding();
+    renderAll();
+    haptic('success');
+  } catch (err) {
+    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[16px]';
+    statusEl.textContent = err.message;
+    btn.disabled = false;
+    btn.textContent = 'Повторить генерацию';
+  }
+}

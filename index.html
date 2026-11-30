@@ -6,183 +6,125 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=3" />
+  <link rel="stylesheet" href="css/styles.css?v=4" />
 </head>
 <body class="pb-28">
 
-  <!-- Верхняя панель -->
-  <header class="sticky top-0 z-20 bg-[#0f1115]/95 backdrop-blur border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
+  <!-- ИНТЕРАКТИВНЫЙ ЧАТ-ОНБОРДИНГ И КОНСТРУКТОР ПЛАНА -->
+  <section id="onboarding-screen" class="hidden fixed inset-0 z-40 bg-[#090a0d] flex flex-col">
+    <!-- Шапка коуча -->
+    <div class="shrink-0 px-4 py-3 border-b border-zinc-800/80 bg-[#090a0d]/95 backdrop-blur flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <button id="ob-back-btn" onclick="obGoBack()" class="hidden w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 text-sm">
+          ←
+        </button>
+        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500 to-teal-300 flex items-center justify-center font-black text-zinc-950 text-xs shadow-md shadow-emerald-500/20">
+          AI
+        </div>
+        <div>
+          <div class="text-xs font-bold text-white leading-tight">SETLAB Coach</div>
+          <div id="ob-stage-subtitle" class="text-[11px] text-emerald-400">Персональный подбор</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div id="ob-dots" class="flex items-center gap-1"></div>
+        <button id="ob-close-btn" onclick="closeOnboarding()" class="hidden w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400 text-xs">
+          ✕
+        </button>
+      </div>
+    </div>
+
+    <!-- Полоса прогресса -->
+    <div class="w-full h-0.5 bg-zinc-900 shrink-0">
+      <div id="ob-progress-line" class="h-full bg-emerald-500 transition-all duration-300" style="width: 10%"></div>
+    </div>
+
+    <!-- Лента диалога с коучем -->
+    <div id="ob-chat-feed" class="flex-1 overflow-y-auto px-4 pt-4 pb-6 space-y-3 no-scrollbar"></div>
+
+    <!-- Выезжающая нижняя панель выбора (Bottom Sheet) -->
+    <div id="ob-sheet" class="shrink-0 bg-[#13161c] border-t border-zinc-800 rounded-t-3xl px-4 pt-3 pb-6 shadow-2xl max-h-[68vh] overflow-y-auto no-scrollbar">
+      <div class="w-10 h-1 rounded-full bg-zinc-700 mx-auto mb-3"></div>
+      <div id="ob-sheet-content" class="animate-sheet"></div>
+    </div>
+  </section>
+
+  <!-- ВЕРХНЯЯ ПАНЕЛЬ ОСНОВНОГО ПРИЛОЖЕНИЯ -->
+  <header id="main-header" class="sticky top-0 z-20 bg-[#090a0d]/95 backdrop-blur border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
     <div class="flex items-center gap-2">
       <div class="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center font-black text-zinc-950 text-sm">S</div>
       <span class="font-bold tracking-wider text-base">SETLAB</span>
     </div>
-    <span id="workout-badge" class="text-xs px-2.5 py-1 rounded-full bg-zinc-800 text-emerald-400 font-medium">
-      Неделя 1 / 4
-    </span>
+    <div class="flex items-center gap-2">
+      <button onclick="openOnboarding(true, 'mode')" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">
+        + План / ИИ
+      </button>
+      <span id="workout-badge" class="text-xs px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
+        Нед 1/4
+      </span>
+    </div>
   </header>
-
-  <!-- ПОШАГОВАЯ АНКЕТА (ОНБОРДИНГ) -->
-  <section id="onboarding-screen" class="hidden px-4 pt-4 max-w-md mx-auto space-y-4">
-    <div class="flex items-center justify-between">
-      <div>
-        <div id="ob-step-label" class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">Шаг 1 из 4</div>
-        <h1 id="ob-title" class="text-lg font-bold text-white">Параметры тела</h1>
-      </div>
-      <button id="ob-close-btn" onclick="closeOnboarding()" class="hidden text-xs text-zinc-400 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800">
-        Отмена
-      </button>
-    </div>
-
-    <!-- Индикатор прогресса -->
-    <div class="grid grid-cols-4 gap-1.5">
-      <div id="ob-bar-1" class="h-1.5 rounded-full bg-emerald-500"></div>
-      <div id="ob-bar-2" class="h-1.5 rounded-full bg-zinc-800"></div>
-      <div id="ob-bar-3" class="h-1.5 rounded-full bg-zinc-800"></div>
-      <div id="ob-bar-4" class="h-1.5 rounded-full bg-zinc-800"></div>
-    </div>
-
-    <!-- Шаг 1: Антропометрия и стаж -->
-    <div id="ob-step-1" class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Пол</label>
-        <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="selectObGender('male')" class="ob-gender-btn py-2.5 rounded-xl border text-xs font-semibold" data-val="male">Мужской</button>
-          <button type="button" onclick="selectObGender('female')" class="ob-gender-btn py-2.5 rounded-xl border text-xs font-semibold" data-val="female">Женский</button>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-3 gap-2">
-        <div>
-          <label class="text-xs text-zinc-400 block mb-1">Возраст</label>
-          <input id="ob-age" type="number" value="26" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-center text-white outline-none focus:border-emerald-500" />
-        </div>
-        <div>
-          <label class="text-xs text-zinc-400 block mb-1">Рост (см)</label>
-          <input id="ob-height" type="number" value="180" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-center text-white outline-none focus:border-emerald-500" />
-        </div>
-        <div>
-          <label class="text-xs text-zinc-400 block mb-1">Вес (кг)</label>
-          <input id="ob-weight" type="number" step="0.5" value="80" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-sm text-center text-white outline-none focus:border-emerald-500" />
-        </div>
-      </div>
-
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Опыт тренировок</label>
-        <select id="ob-exp" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500">
-          <option value="beginner">Новичок (до 6 месяцев)</option>
-          <option value="intermediate" selected>Средний (от 6 мес до 2 лет)</option>
-          <option value="advanced">Опытный (более 2 лет)</option>
-        </select>
-      </div>
-    </div>
-
-    <!-- Шаг 2: Цель и ограничения -->
-    <div id="ob-step-2" class="hidden bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Главная цель на ближайший месяц</label>
-        <select id="ob-goal" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500">
-          <option value="hypertrophy">Набор мышечной массы</option>
-          <option value="fatloss">Похудение и рельеф</option>
-          <option value="strength">Рост силовых показателей</option>
-        </select>
-      </div>
-
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Акцент на группы мышц (необязательно)</label>
-        <input id="ob-focus" type="text" placeholder="Например: спина и плечи, или равномерно" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
-      </div>
-
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Травмы или ограничения</label>
-        <input id="ob-injuries" type="text" placeholder="Например: без осевой нагрузки на поясницу" class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
-      </div>
-    </div>
-
-    <!-- Шаг 3: График и дни недели -->
-    <div id="ob-step-3" class="hidden bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-      <div>
-        <label class="text-xs text-zinc-400 block mb-1">Сколько тренировок в неделю?</label>
-        <div class="grid grid-cols-4 gap-2">
-          <button type="button" onclick="selectObFreq(2)" class="ob-freq-btn py-2 rounded-xl border text-xs font-semibold" data-freq="2">2 дня</button>
-          <button type="button" onclick="selectObFreq(3)" class="ob-freq-btn py-2 rounded-xl border text-xs font-semibold" data-freq="3">3 дня</button>
-          <button type="button" onclick="selectObFreq(4)" class="ob-freq-btn py-2 rounded-xl border text-xs font-semibold" data-freq="4">4 дня</button>
-          <button type="button" onclick="selectObFreq(5)" class="ob-freq-btn py-2 rounded-xl border text-xs font-semibold" data-freq="5">5 дней</button>
-        </div>
-      </div>
-
-      <div class="pt-1 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs text-zinc-400">Дни недели</span>
-          <button type="button" id="ob-auto-days-btn" onclick="toggleAutoDays()" class="text-[11px] px-2.5 py-1 rounded-lg border font-medium transition">
-            ИИ выберет сам
-          </button>
-        </div>
-        <div id="ob-days-grid" class="grid grid-cols-7 gap-1.5"></div>
-        <p id="ob-days-hint" class="text-[11px] text-zinc-500">Выбери удобные дни или оставь выбор за ИИ</p>
-      </div>
-    </div>
-
-    <!-- Шаг 4: Оборудование -->
-    <div id="ob-step-4" class="hidden bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2.5">
-      <div class="text-sm font-semibold text-white">Инвентарь в твоем зале</div>
-      <p class="text-xs text-zinc-400">ИИ соберет программу на 4 недели строго под это оборудование:</p>
-      <div id="ob-equipment-list" class="space-y-2 pt-1"></div>
-    </div>
-
-    <div id="ob-status" class="text-xs text-center text-zinc-400 min-h-[18px]"></div>
-
-    <!-- Кнопки навигации анкеты -->
-    <div class="flex gap-2 pt-1">
-      <button id="ob-prev-btn" onclick="prevObStep()" class="hidden flex-1 py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300">
-        Назад
-      </button>
-      <button id="ob-next-btn" onclick="nextObStep()" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-bold text-zinc-950 transition">
-        Далее
-      </button>
-    </div>
-  </section>
 
   <!-- ОСНОВНОЙ КОНТЕЙНЕР ВКЛАДОК -->
   <main id="main-app" class="px-4 pt-4 max-w-md mx-auto">
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-4">
-      <!-- Навигация по неделям и дням месяца -->
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-3">
-        <div class="flex items-center justify-between">
-          <div>
-            <div id="plan-title" class="text-xs font-bold text-white">План на 4 недели</div>
-            <div id="plan-subtitle" class="text-[11px] text-zinc-400">Выбери неделю и день</div>
+      <div class="bg-[#13161c] border border-zinc-800/90 rounded-2xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div id="plan-title" class="text-xs font-bold text-white truncate">Персональный план</div>
+            <div id="plan-subtitle" class="text-[11px] text-zinc-400 truncate">Выбери неделю и день</div>
           </div>
-          <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
-            Сбросить сеты
-          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="addCustomExercise()" class="text-[11px] text-emerald-400 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 font-medium">
+              + Упр.
+            </button>
+            <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+              Сброс
+            </button>
+          </div>
         </div>
 
-        <!-- Выбор недели (1..4) -->
+        <!-- Выбор недели (если план многонедельный) -->
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
 
-        <!-- Выбор тренировочного дня в неделе -->
-        <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5"></div>
+        <!-- Выбор дня -->
+        <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
 
         <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px]"></div>
       </div>
 
-      <!-- Список упражнений выбранного дня -->
+      <!-- Список упражнений -->
       <div id="exercises-list" class="space-y-3"></div>
     </section>
 
-    <!-- ВКЛАДКА 2: ПРОФИЛЬ И ЗАЛ -->
+    <!-- ВКЛАДКА 2: МОИ ПЛАНЫ И ПРОФИЛЬ -->
     <section id="tab-settings" class="hidden space-y-4">
       <div class="flex items-center justify-between">
-        <h1 class="text-lg font-bold text-white">Профиль и программа</h1>
-        <button onclick="openOnboarding(true)" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold">
-          Новый план ИИ
+        <h1 class="text-lg font-bold text-white">Планы и профиль</h1>
+        <button onclick="openOnboarding(true, 'mode')" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold">
+          + Создать план
         </button>
       </div>
 
+      <!-- Список сохранённых планов (можно держать несколько и переключаться) -->
+      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-semibold text-white">Мои программы</span>
+          <span id="plans-count-badge" class="text-[11px] text-zinc-400">1 план</span>
+        </div>
+        <div id="saved-plans-list" class="space-y-2"></div>
+      </div>
+
       <!-- Карточка параметров -->
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
-        <div class="text-sm font-semibold text-white">Твои данные</div>
+      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-semibold text-white">Твои параметры</span>
+          <button onclick="openOnboarding(true, 'blueprint')" class="text-[11px] text-emerald-400 font-medium">
+            Изменить анкету
+          </button>
+        </div>
         <div id="profile-summary" class="grid grid-cols-3 gap-2 text-center"></div>
 
         <div class="pt-1">
@@ -194,19 +136,12 @@
           </div>
         </div>
       </div>
-
-      <!-- Оборудование -->
-      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
-        <div class="text-sm font-semibold text-white">Оборудование в зале</div>
-        <p class="text-xs text-zinc-400">Используется при генерации нового плана и замене тренажеров:</p>
-        <div id="equipment-list" class="space-y-2 pt-1"></div>
-      </div>
     </section>
   </main>
 
   <!-- Плавающий таймер отдыха -->
   <div id="rest-timer-bar" class="hidden fixed bottom-16 left-0 right-0 z-30 px-4">
-    <div class="max-w-md mx-auto bg-zinc-900 border border-emerald-500/40 shadow-lg shadow-emerald-950/30 rounded-2xl px-4 py-3 flex items-center justify-between">
+    <div class="max-w-md mx-auto bg-[#13161c] border border-emerald-500/40 shadow-lg shadow-emerald-950/40 rounded-2xl px-4 py-3 flex items-center justify-between">
       <div>
         <div class="text-[11px] uppercase tracking-wider text-emerald-400 font-semibold">Отдых</div>
         <div id="timer-display" class="text-2xl font-mono font-bold text-white">01:30</div>
@@ -219,19 +154,20 @@
   </div>
 
   <!-- Нижняя навигация -->
-  <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-20 bg-[#0f1115]/95 backdrop-blur border-t border-zinc-800">
+  <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-20 bg-[#090a0d]/95 backdrop-blur border-t border-zinc-800">
     <div class="max-w-md mx-auto grid grid-cols-2 h-14">
       <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center text-emerald-400 text-xs font-semibold">
         <span>Тренировка</span>
       </button>
       <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center text-zinc-500 text-xs font-semibold">
-        <span>Профиль и Зал</span>
+        <span>Планы и Профиль</span>
       </button>
     </div>
   </nav>
 
-  <script src="js/state.js?v=3"></script>
-  <script src="js/api.js?v=3"></script>
-  <script src="js/app.js?v=3"></script>
+  <script src="js/state.js?v=4"></script>
+  <script src="js/api.js?v=4"></script>
+  <script src="js/onboarding.js?v=4"></script>
+  <script src="js/app.js?v=4"></script>
 </body>
 </html>
