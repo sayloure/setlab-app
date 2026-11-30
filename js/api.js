@@ -1,5 +1,5 @@
 // Замени на свой URL из Cloudflare Workers
-const WORKER_URL = 'setlab-api.sayloure-1be.workers.dev';
+const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev/';
 const DEFAULT_MODEL = 'openrouter/free';
 
 function extractJson(rawText) {
