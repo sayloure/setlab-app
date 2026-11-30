@@ -30,7 +30,7 @@
       <span class="font-bold tracking-wider text-base">SETLAB</span>
     </div>
     <span id="workout-badge" class="text-xs px-2.5 py-1 rounded-full bg-zinc-800 text-emerald-400 font-medium">
-      День 1: Верх тела
+      ИИ готов
     </span>
   </header>
 
@@ -39,14 +39,30 @@
 
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h1 class="text-lg font-bold text-white">Текущая тренировка</h1>
-          <p class="text-xs text-zinc-400">Отмечай подходы — таймер запустится сам</p>
+      <!-- Блок генерации через OpenRouter -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-emerald-400">ИИ-генератор тренировки</span>
+          <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+            Сбросить сеты
+          </button>
         </div>
-        <button onclick="resetWorkout()" class="text-xs text-zinc-400 hover:text-white px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800">
-          Сбросить
-        </button>
+        <div class="flex gap-2">
+          <input
+            id="ai-prompt-input"
+            type="text"
+            placeholder="Например: спина и плечи, 4 упражнения"
+            class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:border-emerald-500 outline-none"
+          />
+          <button
+            id="generate-ai-btn"
+            onclick="generateWorkoutWithAI()"
+            class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition"
+          >
+            Собрать
+          </button>
+        </div>
+        <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[16px]"></div>
       </div>
 
       <!-- Список упражнений -->
@@ -55,8 +71,37 @@
 
     <!-- ВКЛАДКА 2: НАСТРОЙКИ И ЗАЛ -->
     <section id="tab-settings" class="hidden space-y-4">
-      <h1 class="text-lg font-bold text-white">Профиль и зал</h1>
+      <h1 class="text-lg font-bold text-white">Профиль, ИИ и зал</h1>
 
+      <!-- Настройки OpenRouter API -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div class="text-sm font-semibold text-white">OpenRouter API</div>
+        <div>
+          <label class="text-xs text-zinc-400 block mb-1">API-ключ (sk-or-v1-...)</label>
+          <input
+            id="api-key-input"
+            type="password"
+            placeholder="Вставь ключ с openrouter.ai"
+            onchange="saveApiSettings()"
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:border-emerald-500 outline-none"
+          />
+        </div>
+        <div>
+          <label class="text-xs text-zinc-400 block mb-1">Бесплатная модель</label>
+          <input
+            id="model-input"
+            type="text"
+            value="openrouter/free"
+            onchange="saveApiSettings()"
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white focus:border-emerald-500 outline-none"
+          />
+          <p class="text-[11px] text-zinc-500 mt-1">
+            По умолчанию <code>openrouter/free</code> сама выбирает свободную бесплатную модель.
+          </p>
+        </div>
+      </div>
+
+      <!-- Цель и таймер -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-3">
         <div>
           <label class="text-xs text-zinc-400 block mb-1">Твоя цель</label>
@@ -77,9 +122,10 @@
         </div>
       </div>
 
+      <!-- Оборудование -->
       <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
         <div class="text-sm font-semibold text-white">Оборудование в зале</div>
-        <p class="text-xs text-zinc-400">Отметь, что есть в твоем клубе (используется для ИИ-замен):</p>
+        <p class="text-xs text-zinc-400">ИИ учитывает отмеченное при генерации и заменах:</p>
         <div id="equipment-list" class="space-y-2 pt-1"></div>
       </div>
     </section>
@@ -128,7 +174,6 @@
       }
     }
 
-    // Базовые данные тренировки (на Шаге 3 будут генерироваться через ИИ)
     const defaultExercises = [
       {
         id: 'ex1',
@@ -192,7 +237,9 @@
       exercises: JSON.parse(localStorage.getItem('setlab_exercises')) || defaultExercises,
       defaultRest: Number(localStorage.getItem('setlab_rest')) || 90,
       goal: localStorage.getItem('setlab_goal') || 'hypertrophy',
-      equipment: JSON.parse(localStorage.getItem('setlab_eq')) || equipmentOptions
+      equipment: JSON.parse(localStorage.getItem('setlab_eq')) || equipmentOptions,
+      apiKey: localStorage.getItem('setlab_or_key') || '',
+      model: localStorage.getItem('setlab_or_model') || 'openrouter/free'
     };
 
     function saveState() {
@@ -200,6 +247,160 @@
       localStorage.setItem('setlab_rest', state.defaultRest);
       localStorage.setItem('setlab_goal', state.goal);
       localStorage.setItem('setlab_eq', JSON.stringify(state.equipment));
+      localStorage.setItem('setlab_or_key', state.apiKey);
+      localStorage.setItem('setlab_or_model', state.model);
+    }
+
+    function setStatus(text, isError = false) {
+      const el = document.getElementById('ai-status');
+      el.textContent = text;
+      el.className = `text-[11px] min-h-[16px] ${isError ? 'text-rose-400' : 'text-zinc-400'}`;
+    }
+
+    // Запрос к OpenRouter API
+    async function callOpenRouter(messages) {
+      const key = state.apiKey.trim();
+      if (!key) {
+        throw new Error('Не указан ключ OpenRouter API во вкладке «Профиль и Зал»');
+      }
+
+      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${key}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': window.location.origin,
+          'X-Title': 'SETLAB'
+        },
+        body: JSON.stringify({
+          model: (state.model || 'openrouter/free').trim(),
+          messages,
+          temperature: 0.6
+        })
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error?.message || `Ошибка API (${response.status})`);
+      }
+
+      const content = data?.choices?.[0]?.message?.content || '';
+      const cleaned = content.replace(/```json|```/gi, '').trim();
+      const firstBrace = cleaned.indexOf('{');
+      const firstBracket = cleaned.indexOf('[');
+      let jsonStr = cleaned;
+
+      if (firstBracket !== -1 && (firstBrace === -1 || firstBracket < firstBrace)) {
+        const lastBracket = cleaned.lastIndexOf(']');
+        jsonStr = cleaned.slice(firstBracket, lastBracket + 1);
+      } else if (firstBrace !== -1) {
+        const lastBrace = cleaned.lastIndexOf('}');
+        jsonStr = cleaned.slice(firstBrace, lastBrace + 1);
+      }
+
+      return JSON.parse(jsonStr);
+    }
+
+    async function generateWorkoutWithAI() {
+      const promptText = document.getElementById('ai-prompt-input').value.trim() || 'Тренировка всего тела для тренажерного зала, 4 упражнения';
+      const btn = document.getElementById('generate-ai-btn');
+      btn.disabled = true;
+      btn.textContent = '...';
+      setStatus('ИИ собирает тренировку под твой зал...');
+
+      try {
+        const parsed = await callOpenRouter([
+          {
+            role: 'system',
+            content: 'Ты фитнес-тренер для тренажерного зала. Отвечай ТОЛЬКО валидным JSON без markdown-пояснений. Формат: {"exercises":[{"name":"название на русском","muscle":"группа мышц","weight":20,"reps":10,"setsCount":3}]}.'
+          },
+          {
+            role: 'user',
+            content: `Запрос: ${promptText}. Цель: ${state.goal}. Доступное оборудование: ${state.equipment.join(', ')}. Подбери реалистичные стартовые веса в кг и повторения.`
+          }
+        ]);
+
+        const list = Array.isArray(parsed) ? parsed : parsed.exercises;
+        if (!Array.isArray(list) || list.length === 0) {
+          throw new Error('ИИ вернул пустой список упражнений');
+        }
+
+        state.exercises = list.map((item, idx) => {
+          const setsCount = Math.min(Math.max(Number(item.setsCount) || 3, 1), 6);
+          const w = Number(item.weight) || 20;
+          const r = Number(item.reps) || 10;
+          return {
+            id: `ai_${Date.now()}_${idx}`,
+            name: String(item.name || 'Упражнение'),
+            muscle: String(item.muscle || 'Мышцы'),
+            lastResult: `План ИИ: ${w} кг × ${r}`,
+            alternatives: [],
+            sets: Array.from({ length: setsCount }, () => ({ weight: w, reps: r, done: false }))
+          };
+        });
+
+        saveState();
+        renderExercises();
+        setStatus(`Готово! Загружено упражнений: ${state.exercises.length}`);
+        haptic('success');
+      } catch (err) {
+        setStatus(err.message, true);
+        haptic('light');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Собрать';
+      }
+    }
+
+    async function swapExercise(exIdx) {
+      const ex = state.exercises[exIdx];
+      if (!ex) return;
+
+      // Если не задан API-ключ — используем локальные заготовки, если есть
+      if (!state.apiKey.trim()) {
+        if (ex.alternatives && ex.alternatives.length > 0) {
+          const nextName = ex.alternatives.shift();
+          ex.alternatives.push(ex.name);
+          ex.name = nextName;
+          ex.lastResult = 'Локальная замена';
+          saveState();
+          renderExercises();
+          setStatus('Заменено локально (добавь ключ OpenRouter для ИИ-замен)');
+        } else {
+          setStatus('Укажи ключ OpenRouter в настройках для подбора аналогов ИИ', true);
+        }
+        return;
+      }
+
+      setStatus(`Ищу замену для «${ex.name}»...`);
+      try {
+        const parsed = await callOpenRouter([
+          {
+            role: 'system',
+            content: 'Ты фитнес-тренер. Отвечай ТОЛЬКО валидным JSON вида {"name":"новое упражнение на русском","muscle":"группа мышц","weight":20,"reps":10}.'
+          },
+          {
+            role: 'user',
+            content: `Тренажер занят: "${ex.name}" (${ex.muscle}). Предложи 1 эффективный аналог на ту же мышечную группу с учетом оборудования: ${state.equipment.join(', ')}.`
+          }
+        ]);
+
+        if (!parsed?.name) throw new Error('Не удалось получить аналог');
+
+        const w = Number(parsed.weight) || (ex.sets[0]?.weight ?? 20);
+        const r = Number(parsed.reps) || (ex.sets[0]?.reps ?? 10);
+        ex.name = String(parsed.name);
+        ex.muscle = String(parsed.muscle || ex.muscle);
+        ex.lastResult = `Замена ИИ: ${w} кг × ${r}`;
+        ex.sets = ex.sets.map(s => ({ ...s, weight: w, reps: r, done: false }));
+
+        saveState();
+        renderExercises();
+        setStatus(`Заменено на: ${ex.name}`);
+        haptic('medium');
+      } catch (err) {
+        setStatus(err.message, true);
+      }
     }
 
     function renderExercises() {
@@ -237,7 +438,7 @@
             <div>
               <span class="text-[11px] font-medium text-emerald-400">${ex.muscle}</span>
               <h2 class="text-sm font-bold text-white leading-snug">${ex.name}</h2>
-              <div class="text-[11px] text-zinc-500 mt-0.5">Прошлый раз: ${ex.lastResult}</div>
+              <div class="text-[11px] text-zinc-500 mt-0.5">${ex.lastResult}</div>
             </div>
             <button onclick="swapExercise(${exIdx})" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">
               Занят ↻
@@ -271,23 +472,12 @@
       renderExercises();
     }
 
-    function swapExercise(exIdx) {
-      const ex = state.exercises[exIdx];
-      if (!ex.alternatives || ex.alternatives.length === 0) return;
-      const nextName = ex.alternatives.shift();
-      ex.alternatives.push(ex.name);
-      ex.name = nextName;
-      ex.lastResult = 'Замена (подбери вес)';
-      haptic('medium');
-      saveState();
-      renderExercises();
-    }
-
     function resetWorkout() {
       state.exercises.forEach(ex => ex.sets.forEach(s => s.done = false));
       stopTimer();
       saveState();
       renderExercises();
+      setStatus('Подходы сброшены');
       haptic('light');
     }
 
@@ -330,7 +520,10 @@
 
     // Настройки
     function renderSettings() {
+      document.getElementById('api-key-input').value = state.apiKey;
+      document.getElementById('model-input').value = state.model;
       document.getElementById('goal-select').value = state.goal;
+
       document.querySelectorAll('.rest-preset').forEach(btn => {
         const active = Number(btn.dataset.sec) === state.defaultRest;
         btn.className = `rest-preset py-2 rounded-xl border text-sm font-medium ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-300'}`;
@@ -346,6 +539,13 @@
           </label>
         `;
       }).join('');
+    }
+
+    function saveApiSettings() {
+      state.apiKey = document.getElementById('api-key-input').value.trim();
+      state.model = document.getElementById('model-input').value.trim() || 'openrouter/free';
+      saveState();
+      setStatus('Настройки OpenRouter сохранены');
     }
 
     function setDefaultRest(sec) {
