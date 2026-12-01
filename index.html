@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=8" />
+  <link rel="stylesheet" href="css/styles.css?v=9" />
 </head>
 <body class="pb-28">
 
@@ -73,7 +73,7 @@
             <div id="plan-subtitle" class="text-[11px] text-zinc-400 truncate">Выбери неделю и день</div>
           </div>
           <div id="workout-top-actions" class="flex items-center gap-1.5 shrink-0">
-            <button onclick="addCustomExercise()" class="text-[11px] text-emerald-400 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 font-medium">
+            <button onclick="openAddExerciseModal()" class="text-[11px] text-emerald-400 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 font-semibold">
               + Упр.
             </button>
             <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
@@ -89,6 +89,13 @@
 
       <!-- Список упражнений -->
       <div id="exercises-list" class="space-y-3"></div>
+
+      <!-- Кнопка "+ Добавить упражнение" под списком (как в StayActive) -->
+      <div id="add-extra-ex-bar" class="hidden">
+        <button onclick="openAddExerciseModal()" class="w-full py-3 rounded-2xl bg-[#13161c] hover:bg-zinc-900 border border-dashed border-zinc-700 text-xs font-bold text-zinc-300 transition">
+          + Добавить ещё упражнение
+        </button>
+      </div>
 
       <!-- Кнопка завершения ИЛИ сводка завершённого дня -->
       <div id="finish-workout-box" class="pt-1"></div>
@@ -181,7 +188,39 @@
     </section>
   </main>
 
-  <!-- МОДАЛКА ТЕХНИКИ И ВИДЕО УПРАЖНЕНИЯ (с подробным описанием и увеличением фото) -->
+  <!-- МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (КАТАЛОГ + ПОИСК + ПОДБОР ИИ) -->
+  <div id="add-exercise-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet h-[84vh] flex flex-col">
+      <div class="flex items-center justify-between shrink-0">
+        <div>
+          <h3 class="text-base font-bold text-white">Добавить упражнение</h3>
+          <p class="text-[11px] text-zinc-400">Выбери из базы или доверь подбор ИИ</p>
+        </div>
+        <button onclick="closeAddExerciseModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <!-- Кнопка автоподбора ИИ -->
+      <button id="ai-suggest-ex-btn" onclick="suggestExerciseWithAI()"
+        class="shrink-0 w-full py-3 px-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-zinc-950 text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-950/30">
+        <span>✨ Подобрать упражнение через ИИ под сегодняшнюю тренировку</span>
+      </button>
+
+      <!-- Строка поиска -->
+      <div class="shrink-0 relative">
+        <input id="ex-catalog-search" type="text" oninput="renderExerciseCatalogModal()"
+          placeholder="Поиск по названию или мышце (например: жим, тяга, бег)..."
+          class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      </div>
+
+      <!-- Фильтр по группам мышц -->
+      <div id="ex-catalog-categories" class="shrink-0 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
+
+      <!-- Список упражнений из каталога -->
+      <div id="ex-catalog-list" class="flex-1 overflow-y-auto space-y-2 no-scrollbar pr-0.5"></div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА ТЕХНИКИ И ВИДЕО УПРАЖНЕНИЯ -->
   <div id="exercise-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet max-h-[86vh] flex flex-col">
       <div class="flex items-start justify-between gap-2 shrink-0">
@@ -203,7 +242,6 @@
         </div>
       </div>
 
-      <!-- Подробная пошаговая техника -->
       <div id="modal-ex-details" class="space-y-2 overflow-y-auto no-scrollbar text-xs text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-2xl p-3.5"></div>
 
       <a id="modal-ex-video-link" href="#" target="_blank" rel="noopener"
@@ -323,11 +361,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=8"></script>
-  <script src="js/api.js?v=8"></script>
-  <script src="js/exercises-db.js?v=8"></script>
-  <script src="js/onboarding.js?v=8"></script>
-  <script src="js/coach.js?v=8"></script>
-  <script src="js/app.js?v=8"></script>
+  <script src="js/state.js?v=9"></script>
+  <script src="js/api.js?v=9"></script>
+  <script src="js/exercises-db.js?v=9"></script>
+  <script src="js/onboarding.js?v=9"></script>
+  <script src="js/coach.js?v=9"></script>
+  <script src="js/app.js?v=9"></script>
 </body>
 </html>
