@@ -31,6 +31,17 @@ function formatShortRuDate(isoDate) {
   return `${d}.${m}`;
 }
 
+function formatDurationHms(totalSec) {
+  const sec = Math.max(Math.floor(totalSec || 0), 0);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 function getCurrentDayObj() {
   const plan = getActivePlan();
   const week = plan?.weeks?.[state.activeWeek] || plan?.weeks?.[0];
@@ -42,6 +53,157 @@ function getGoalNamesText() {
     .map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id)
     .join(', ');
 }
+
+// ================= ТАЙМЕР ТРЕНИРОВКИ И КАЛОРИИ В РЕАЛЬНОМ ВРЕМЕНИ =================
+let sessionTickerInterval = null;
+
+function ensureSessionTimerObj(dayObj) {
+  if (!dayObj) return { isRunning: false, startedAt: null, elapsedSeconds: 0 };
+  if (!dayObj.sessionTimer) {
+    dayObj.sessionTimer = { isRunning: false, startedAt: null, elapsedSeconds: 0 };
+  }
+  return dayObj.sessionTimer;
+}
+
+function getLiveSessionSeconds(dayObj) {
+  const st = ensureSessionTimerObj(dayObj);
+  if (st.isRunning && st.startedAt) {
+    const deltaSec = Math.max((Date.now() - Number(st.startedAt)) / 1000, 0);
+    return Math.floor(Number(st.elapsedSeconds || 0) + deltaSec);
+  }
+  return Math.floor(Number(st.elapsedSeconds || 0));
+}
+
+function calcLiveCalories(dayObj, elapsedSec) {
+  const bodyWeight = Number(state.profile.weight) || 80;
+  const exercises = dayObj?.exercises || [];
+  let doneSets = 0;
+  let cardioMinutes = 0;
+
+  exercises.forEach(ex => {
+    const exType = detectExerciseType(ex.name, ex.type);
+    ex.sets.forEach(s => {
+      if (s.done) {
+        doneSets++;
+        if (exType === 'cardio') cardioMinutes += Number(s.reps) || 10;
+      }
+    });
+  });
+
+  // Расчёт по реальному времени тренировки (MET ~ 5.2 для силовой/активной сессии) + бонус за кардио
+  const hours = Math.max(elapsedSec / 3600, 0);
+  const timeKcal = 5.2 * bodyWeight * hours;
+  const setsBonusKcal = doneSets * (bodyWeight * 0.035);
+  const cardioBonusKcal = cardioMinutes * (bodyWeight * 0.09);
+  return Math.round(timeKcal + setsBonusKcal + cardioBonusKcal);
+}
+
+function startWorkoutSession() {
+  const dayObj = getCurrentDayObj();
+  if (!dayObj || dayObj.completed || dayObj.skipped) return;
+  const st = ensureSessionTimerObj(dayObj);
+  if (!st.isRunning) {
+    st.isRunning = true;
+    st.startedAt = Date.now();
+    saveState();
+  }
+  renderSessionTrackerBar();
+  ensureSessionTicker();
+  haptic('medium');
+}
+
+function pauseWorkoutSession() {
+  const dayObj = getCurrentDayObj();
+  if (!dayObj) return;
+  const st = ensureSessionTimerObj(dayObj);
+  if (st.isRunning && st.startedAt) {
+    st.elapsedSeconds = getLiveSessionSeconds(dayObj);
+    st.isRunning = false;
+    st.startedAt = null;
+    saveState();
+  }
+  renderSessionTrackerBar();
+  haptic('light');
+}
+
+function renderSessionTrackerBar() {
+  const bar = document.getElementById('session-tracker-bar');
+  if (!bar) return;
+  const dayObj = getCurrentDayObj();
+
+  if (!dayObj || dayObj.completed || dayObj.skipped) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const st = ensureSessionTimerObj(dayObj);
+  const sec = getLiveSessionSeconds(dayObj);
+  const kcal = calcLiveCalories(dayObj, sec);
+  const hasStarted = st.isRunning || sec > 0;
+
+  if (!hasStarted) {
+    bar.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-[11px] text-zinc-400">Готов начать подход? Запусти таймер сессии</div>
+        <button onclick="startWorkoutSession()" class="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black transition">
+          ▶ Начать тренировку
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  bar.innerHTML = `
+    <div class="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2">
+      <div class="flex items-center gap-3">
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-zinc-500">Время</div>
+          <div id="live-session-time" class="text-sm font-mono font-bold text-white">${formatDurationHms(sec)}</div>
+        </div>
+        <div class="h-6 w-px bg-zinc-800"></div>
+        <div>
+          <div class="text-[10px] uppercase tracking-wider text-zinc-500">Сожжено</div>
+          <div id="live-session-kcal" class="text-sm font-bold text-amber-400">~${kcal} ккал</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        ${st.isRunning ? `
+          <button onclick="pauseWorkoutSession()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">
+            ⏸ Пауза
+          </button>
+        ` : `
+          <button onclick="startWorkoutSession()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500 text-zinc-950 text-[11px] font-bold">
+            ▶ Далее
+          </button>
+        `}
+      </div>
+    </div>
+  `;
+}
+
+function updateLiveSessionCountersOnly() {
+  const dayObj = getCurrentDayObj();
+  if (!dayObj || dayObj.completed || dayObj.skipped) return;
+  const st = ensureSessionTimerObj(dayObj);
+  if (!st.isRunning) return;
+
+  const sec = getLiveSessionSeconds(dayObj);
+  const kcal = calcLiveCalories(dayObj, sec);
+  const timeEl = document.getElementById('live-session-time');
+  const kcalEl = document.getElementById('live-session-kcal');
+  if (timeEl) timeEl.textContent = formatDurationHms(sec);
+  if (kcalEl) kcalEl.textContent = `~${kcal} ккал`;
+}
+
+function ensureSessionTicker() {
+  if (sessionTickerInterval) return;
+  sessionTickerInterval = setInterval(() => {
+    updateLiveSessionCountersOnly();
+  }, 1000);
+}
+
+ensureSessionTicker();
 
 // ================= УЧЁТ ВЕСА, СКОЛЬЗЯЩЕЕ СРЕДНЕЕ И ГРАФИК =================
 let selectedWeightCond = 'fasted';
@@ -110,7 +272,6 @@ function addOrUpdateWeightPoint(dateIso, weightVal, condition) {
   }
   state.weightLog.sort((a, b) => a.date.localeCompare(b.date));
 
-  // Обновляем актуальный вес в профиле последним по дате замером
   const latest = state.weightLog[state.weightLog.length - 1];
   if (latest) {
     state.profile.weight = latest.weight;
@@ -145,7 +306,6 @@ function calcWeightAnalytics() {
   const first = sorted[0];
   const latest = sorted[sorted.length - 1];
 
-  // Скользящее среднее по последним замерам за 7 дней
   const latestMs = new Date(latest.date).getTime();
   const last7DaysPoints = sorted.filter(p => (latestMs - new Date(p.date).getTime()) <= 7 * 86400000);
   const avg7 = last7DaysPoints.reduce((acc, p) => acc + p.weight, 0) / last7DaysPoints.length;
@@ -186,7 +346,6 @@ function renderWeightTracker() {
     </div>
   `;
 
-  // Рисуем SVG-график (последние 14 замеров)
   const chartBox = document.getElementById('weight-chart-box');
   const points = analytics.sorted.slice(-14);
 
@@ -240,7 +399,6 @@ function renderWeightTracker() {
     `;
   }
 
-  // Прогноз по фактическому темпу
   const forecastEl = document.getElementById('weight-forecast-banner');
   const diffToGoal = Math.abs(analytics.avg7 - targetW);
   if (diffToGoal < 0.5) {
@@ -257,7 +415,6 @@ function renderWeightTracker() {
     forecastEl.innerHTML = '💡 Взвешивайся 2–3 раза в неделю утром натощак — после 2–3 замеров здесь появится расчёт твоего темпа в кг/нед и точная дата цели.';
   }
 
-  // Список последних замеров
   const histBox = document.getElementById('weight-history-list');
   const reversed = [...analytics.sorted].reverse().slice(0, 6);
   histBox.innerHTML = reversed.map(item => `
@@ -370,6 +527,8 @@ function renderPlanNavigation() {
   if (earlyCycleBtn) {
     earlyCycleBtn.classList.toggle('hidden', plan.weeksCount <= 1);
   }
+
+  renderSessionTrackerBar();
 }
 
 function selectWeek(idx) {
@@ -896,6 +1055,10 @@ function skipCurrentWorkout() {
 
   currentDay.skipped = true;
   currentDay.skipReason = 'manual';
+  if (currentDay.sessionTimer) {
+    currentDay.sessionTimer.isRunning = false;
+    currentDay.sessionTimer.startedAt = null;
+  }
 
   const nextWeekDay = plan.weeks[state.activeWeek + 1]?.days?.[state.activeDay];
   if (nextWeekDay && !nextWeekDay.completed) {
@@ -966,7 +1129,7 @@ function renderBottomWorkoutFooter(dayObj) {
             <span class="w-6 h-6 rounded-full bg-emerald-500 text-zinc-950 font-black text-xs flex items-center justify-center">✓</span>
             <div>
               <div class="text-xs font-bold text-white">Тренировка завершена</div>
-              <div class="text-[10px] text-zinc-400">${sum.date || 'Сегодня'} · Записано в журнал</div>
+              <div class="text-[10px] text-zinc-400">${sum.date || 'Сегодня'} · Время: ${sum.durationStr || '00:00'}</div>
             </div>
           </div>
           <span class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
@@ -1023,6 +1186,7 @@ function reopenCompletedDay() {
   dayObj.skipped = false;
   dayObj.skipReason = '';
   dayObj.summary = null;
+  dayObj.sessionTimer = { isRunning: false, startedAt: null, elapsedSeconds: 0 };
   dayObj.exercises.forEach(ex => {
     ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
   });
@@ -1041,6 +1205,11 @@ function updateSet(exIdx, sIdx, field, val) {
 function toggleSet(exIdx, sIdx) {
   const dayObj = getCurrentDayObj();
   if (dayObj?.completed || dayObj?.skipped) return;
+  const st = ensureSessionTimerObj(dayObj);
+  if (!st.isRunning && !st.startedAt) {
+    st.isRunning = true;
+    st.startedAt = Date.now();
+  }
   const set = getCurrentExercises()[exIdx].sets[sIdx];
   set.done = !set.done;
   if (set.done && !set.rpe) set.rpe = 'good';
@@ -1048,18 +1217,21 @@ function toggleSet(exIdx, sIdx) {
   if (set.done) startTimer(state.defaultRest);
   saveState();
   renderExercises();
+  renderSessionTrackerBar();
 }
 
 function resetWorkout() {
   const dayObj = getCurrentDayObj();
   if (dayObj?.completed || dayObj?.skipped) return;
+  dayObj.sessionTimer = { isRunning: false, startedAt: null, elapsedSeconds: 0 };
   getCurrentExercises().forEach(ex => {
     ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
   });
   stopTimer();
   saveState();
   renderExercises();
-  setStatus('Подходы текущего дня сброшены');
+  renderSessionTrackerBar();
+  setStatus('Подходы и таймер текущего дня сброшены');
   haptic('light');
 }
 
@@ -1067,48 +1239,44 @@ function resetWorkout() {
 let selectedSessionRpe = 'good';
 let dislikedExercisesSet = new Set();
 
-function calcWorkoutMetrics(exercises) {
-  const bodyWeight = Number(state.profile.weight) || 80;
+function calcWorkoutMetrics(dayObj) {
+  const exercises = dayObj?.exercises || [];
+  const elapsedSec = getLiveSessionSeconds(dayObj);
   let doneSets = 0;
   let totalTonnage = 0;
-  let cardioMinutes = 0;
 
   exercises.forEach(ex => {
     const exType = detectExerciseType(ex.name, ex.type);
     ex.sets.forEach(s => {
       if (s.done) {
         doneSets++;
-        if (exType === 'cardio') {
-          cardioMinutes += Number(s.reps) || 10;
-        } else if (exType === 'weighted') {
+        if (exType === 'weighted') {
           totalTonnage += (Number(s.weight) || 0) * (Number(s.reps) || 0);
         }
       }
     });
   });
 
-  const strengthSets = Math.max(doneSets - (cardioMinutes > 0 ? 1 : 0), 0);
-  const strengthHours = (strengthSets * 2.5) / 60;
-  const strengthKcal = 5.5 * bodyWeight * strengthHours;
-  const cardioKcal = 9.0 * bodyWeight * (cardioMinutes / 60);
-  const calories = Math.round(strengthKcal + cardioKcal);
+  const calories = calcLiveCalories(dayObj, elapsedSec);
 
   return {
     doneSets,
     tonnage: Math.round(totalTonnage),
-    calories
+    calories,
+    elapsedSec,
+    durationStr: formatDurationHms(elapsedSec)
   };
 }
 
 function openFinishModal() {
-  const exercises = getCurrentExercises();
-  const metrics = calcWorkoutMetrics(exercises);
+  const dayObj = getCurrentDayObj();
+  const metrics = calcWorkoutMetrics(dayObj);
   dislikedExercisesSet = new Set();
 
   document.getElementById('finish-stats-summary').innerHTML = `
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
-      <div class="text-[10px] text-zinc-500">Подходов</div>
-      <div class="text-xs font-bold text-white">${metrics.doneSets}</div>
+      <div class="text-[10px] text-zinc-500">Время</div>
+      <div class="text-xs font-bold text-white">${metrics.durationStr}</div>
     </div>
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
       <div class="text-[10px] text-zinc-500">Тоннаж</div>
@@ -1170,10 +1338,17 @@ async function completeWorkoutAndProgress(useAI) {
 
   const statusEl = document.getElementById('finish-ai-status');
   const aiBtn = document.getElementById('finish-apply-ai-btn');
-  const metrics = calcWorkoutMetrics(currentDay.exercises);
+  const metrics = calcWorkoutMetrics(currentDay);
   const dateStr = new Date().toLocaleDateString('ru-RU');
   const userNote = document.getElementById('finish-note-input')?.value.trim() || '';
   const dislikedList = Array.from(dislikedExercisesSet);
+
+  // Останавливаем таймер и фиксируем накопленные секунды
+  currentDay.sessionTimer = {
+    isRunning: false,
+    startedAt: null,
+    elapsedSeconds: metrics.elapsedSec
+  };
 
   const detailedExercises = currentDay.exercises.map(ex => {
     const exType = detectExerciseType(ex.name, ex.type);
@@ -1201,6 +1376,7 @@ async function completeWorkoutAndProgress(useAI) {
     doneSets: metrics.doneSets,
     tonnage: metrics.tonnage,
     calories: metrics.calories,
+    durationStr: metrics.durationStr,
     rpe: selectedSessionRpe,
     note: userNote
   };
@@ -1213,6 +1389,7 @@ async function completeWorkoutAndProgress(useAI) {
     doneSets: metrics.doneSets,
     tonnage: metrics.tonnage,
     calories: metrics.calories,
+    durationStr: metrics.durationStr,
     rpe: selectedSessionRpe,
     note: userNote,
     exercises: detailedExercises
@@ -1560,8 +1737,8 @@ function openHistoryDetailModal(histIdx) {
 
   document.getElementById('hd-metrics').innerHTML = `
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
-      <div class="text-[10px] text-zinc-500">Подходов</div>
-      <div class="text-xs font-bold text-white">${item.doneSets || item.exercises?.length || 0}</div>
+      <div class="text-[10px] text-zinc-500">Время</div>
+      <div class="text-xs font-bold text-white">${item.durationStr || (item.doneSets ? `${item.doneSets} сет.` : '—')}</div>
     </div>
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
       <div class="text-[10px] text-zinc-500">Тоннаж</div>
@@ -1608,7 +1785,7 @@ function closeHistoryDetailModal() {
   document.getElementById('history-detail-modal').classList.add('hidden');
 }
 
-// ================= ТАЙМЕР ОТДЫХА =================
+// ================= ТАЙМЕР ОТДЫХА МЕЖДУ ПОДХОДАМИ =================
 let timerInterval = null;
 let secondsLeft = 0;
 

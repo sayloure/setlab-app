@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=12" />
+  <link rel="stylesheet" href="css/styles.css?v=13" />
 </head>
 <body class="pb-28">
 
@@ -66,7 +66,6 @@
 
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-4">
-      <!-- Утренний быстрый чек-ин веса (показывается, если сегодня ещё не взвешивался) -->
       <div id="morning-weight-banner" class="hidden bg-[#13161c] border border-emerald-500/30 rounded-2xl p-3 flex items-center justify-between gap-2 animate-msg">
         <div class="min-w-0">
           <div class="text-xs font-bold text-white">⚖️ Утренний замер веса</div>
@@ -99,6 +98,9 @@
 
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
         <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
+
+        <!-- Панель старта сессии и живого таймера времени + калорий -->
+        <div id="session-tracker-bar" class="pt-1 border-t border-zinc-800/80"></div>
 
         <div class="flex items-center justify-between gap-2 pt-0.5">
           <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px] truncate"></div>
@@ -172,7 +174,6 @@
         </button>
       </div>
 
-      <!-- ТРЕКЕР ВЕСА, ГРАФИК И РАСЧЁТ ТЕМПА -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <div>
@@ -184,20 +185,12 @@
           </button>
         </div>
 
-        <!-- Ключевые метрики веса -->
         <div id="weight-metrics-grid" class="grid grid-cols-3 gap-2 text-center"></div>
-
-        <!-- SVG График веса -->
         <div id="weight-chart-box" class="bg-zinc-950 border border-zinc-800/90 rounded-2xl p-3"></div>
-
-        <!-- Прогноз достижения цели по реальному темпу -->
         <div id="weight-forecast-banner" class="text-[11px] text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-2.5 leading-relaxed"></div>
-
-        <!-- Последние замеры -->
         <div id="weight-history-list" class="space-y-1.5 max-h-36 overflow-y-auto no-scrollbar"></div>
       </div>
 
-      <!-- Мои программы -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Мои программы</span>
@@ -209,7 +202,6 @@
         </button>
       </div>
 
-      <!-- Журнал тренировок -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Журнал тренировок</span>
@@ -218,7 +210,6 @@
         <div id="workout-history-list" class="space-y-2 text-xs text-zinc-400">Пока нет завершённых тренировок</div>
       </div>
 
-      <!-- Параметры тела -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Твои параметры</span>
@@ -429,14 +420,14 @@
           ✨ Завершить и адаптировать следующие тренировки (ИИ)
         </button>
         <button onclick="completeWorkoutAndProgress(false)"
-          class="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-semibold">
+          class="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold">
           Завершить и сохранить в журнал
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Плавающий таймер отдыха -->
+  <!-- Плавающий таймер отдыха между подходами -->
   <div id="rest-timer-bar" class="hidden fixed bottom-16 left-0 right-0 z-30 px-4">
     <div class="max-w-md mx-auto bg-[#13161c] border border-emerald-500/40 shadow-lg shadow-emerald-950/40 rounded-2xl px-4 py-3 flex items-center justify-between">
       <div>
@@ -465,11 +456,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=12"></script>
-  <script src="js/api.js?v=12"></script>
-  <script src="js/exercises-db.js?v=12"></script>
-  <script src="js/onboarding.js?v=12"></script>
-  <script src="js/coach.js?v=12"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/state.js?v=13"></script>
+  <script src="js/api.js?v=13"></script>
+  <script src="js/exercises-db.js?v=13"></script>
+  <script src="js/onboarding.js?v=13"></script>
+  <script src="js/coach.js?v=13"></script>
+  <script src="js/app.js?v=13"></script>
 </body>
 </html>
