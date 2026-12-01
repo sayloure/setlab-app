@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=9" />
+  <link rel="stylesheet" href="css/styles.css?v=10" />
 </head>
 <body class="pb-28">
 
@@ -90,15 +90,15 @@
       <!-- Список упражнений -->
       <div id="exercises-list" class="space-y-3"></div>
 
-      <!-- Кнопка "+ Добавить упражнение" под списком (как в StayActive) -->
+      <!-- Кнопка "+ Добавить ещё упражнение" -->
       <div id="add-extra-ex-bar" class="hidden">
         <button onclick="openAddExerciseModal()" class="w-full py-3 rounded-2xl bg-[#13161c] hover:bg-zinc-900 border border-dashed border-zinc-700 text-xs font-bold text-zinc-300 transition">
           + Добавить ещё упражнение
         </button>
       </div>
 
-      <!-- Кнопка завершения ИЛИ сводка завершённого дня -->
-      <div id="finish-workout-box" class="pt-1"></div>
+      <!-- Кнопка завершения ИЛИ сводка завершённого дня + переход на следующий месяц -->
+      <div id="finish-workout-box" class="pt-1 space-y-3"></div>
     </section>
 
     <!-- ВКЛАДКА 2: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ -->
@@ -110,7 +110,7 @@
           </div>
           <div>
             <div class="text-xs font-bold text-white">Персональный ИИ-тренер</div>
-            <div class="text-[11px] text-zinc-400">Помнит диалог, план и оценки упражнений</div>
+            <div class="text-[11px] text-zinc-400">Помнит диалог, план и оценки подходов</div>
           </div>
         </div>
         <button onclick="clearCoachChat()" class="text-[11px] text-zinc-400 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
@@ -188,7 +188,7 @@
     </section>
   </main>
 
-  <!-- МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (КАТАЛОГ + ПОИСК + ПОДБОР ИИ) -->
+  <!-- МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ -->
   <div id="add-exercise-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet h-[84vh] flex flex-col">
       <div class="flex items-center justify-between shrink-0">
@@ -199,23 +199,18 @@
         <button onclick="closeAddExerciseModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
       </div>
 
-      <!-- Кнопка автоподбора ИИ -->
       <button id="ai-suggest-ex-btn" onclick="suggestExerciseWithAI()"
         class="shrink-0 w-full py-3 px-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-zinc-950 text-xs font-black flex items-center justify-center gap-2 shadow-md shadow-emerald-950/30">
-        <span>✨ Подобрать упражнение через ИИ под сегодняшнюю тренировку</span>
+        <span>✨ Подобрать упражнение через ИИ под твою цель</span>
       </button>
 
-      <!-- Строка поиска -->
       <div class="shrink-0 relative">
         <input id="ex-catalog-search" type="text" oninput="renderExerciseCatalogModal()"
           placeholder="Поиск по названию или мышце (например: жим, тяга, бег)..."
           class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
       </div>
 
-      <!-- Фильтр по группам мышц -->
       <div id="ex-catalog-categories" class="shrink-0 flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
-
-      <!-- Список упражнений из каталога -->
       <div id="ex-catalog-list" class="flex-1 overflow-y-auto space-y-2 no-scrollbar pr-0.5"></div>
     </div>
   </div>
@@ -265,6 +260,30 @@
         <button onclick="switchZoomFrame(0)" id="zoom-btn-0" class="py-2.5 rounded-xl text-xs font-bold border">Фаза 1 (Старт)</button>
         <button onclick="switchZoomFrame(1)" id="zoom-btn-1" class="py-2.5 rounded-xl text-xs font-bold border">Фаза 2 (Пик)</button>
       </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА ИТОГОВ МЕСЯЦА И ГЕНЕРАЦИИ СЛЕДУЮЩЕГО ЦИКЛА -->
+  <div id="cycle-complete-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-emerald-500/40 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[88vh] overflow-y-auto no-scrollbar">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="text-[11px] text-emerald-400 font-bold uppercase tracking-wider">Цикл завершён</span>
+          <h3 class="text-base font-bold text-white leading-snug">Итоги месяца и прогноз цели</h3>
+        </div>
+        <button onclick="closeCycleCompleteModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <div id="cycle-stats-grid" class="grid grid-cols-3 gap-2 text-center"></div>
+
+      <div id="cycle-forecast-box" class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-1.5 text-xs"></div>
+
+      <div id="cycle-ai-status" class="text-[11px] text-center text-zinc-400 min-h-[16px]"></div>
+
+      <button id="generate-next-cycle-btn" onclick="generateNextMonthProgram()"
+        class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/40">
+        🚀 Сформировать программу на следующий месяц (ИИ)
+      </button>
     </div>
   </div>
 
@@ -361,11 +380,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=9"></script>
-  <script src="js/api.js?v=9"></script>
-  <script src="js/exercises-db.js?v=9"></script>
-  <script src="js/onboarding.js?v=9"></script>
-  <script src="js/coach.js?v=9"></script>
-  <script src="js/app.js?v=9"></script>
+  <script src="js/state.js?v=10"></script>
+  <script src="js/api.js?v=10"></script>
+  <script src="js/exercises-db.js?v=10"></script>
+  <script src="js/onboarding.js?v=10"></script>
+  <script src="js/coach.js?v=10"></script>
+  <script src="js/app.js?v=10"></script>
 </body>
 </html>

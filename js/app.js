@@ -26,6 +26,12 @@ function getCurrentDayObj() {
   return week?.days?.[state.activeDay] || week?.days?.[0];
 }
 
+function getGoalNamesText() {
+  return (state.profile.goals || ['build_muscle'])
+    .map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id)
+    .join(', ');
+}
+
 // ================= НАВИГАЦИЯ ПО ПЛАНУ =================
 function renderPlanNavigation() {
   const plan = getActivePlan();
@@ -42,10 +48,11 @@ function renderPlanNavigation() {
     weekContainer.classList.remove('hidden');
     weekContainer.innerHTML = plan.weeks.map((w, idx) => {
       const active = idx === state.activeWeek;
+      const allDaysDone = w.days.every(d => d.completed);
       return `
         <button onclick="selectWeek(${idx})"
           class="py-1.5 rounded-xl text-xs font-bold border transition ${active ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-950 text-zinc-400 border-zinc-800'}">
-          Нед ${w.weekNumber}
+          ${allDaysDone ? '✓ ' : ''}Нед ${w.weekNumber}
         </button>
       `;
     }).join('');
@@ -93,7 +100,7 @@ function selectDay(idx) {
   haptic('light');
 }
 
-// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (КАТАЛОГ + ПОИСК + ИИ) =================
+// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ =================
 let selectedCatalogCategory = 'Все';
 const CATALOG_CATEGORIES = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс и Кардио'];
 
@@ -141,15 +148,16 @@ function renderExerciseCatalogModal() {
   const listBox = document.getElementById('ex-catalog-list');
   if (!listBox) return;
 
-  let html = filtered.map((item, idx) => {
+  let html = filtered.map(item => {
     const vis = getExerciseVisual(item.name, item.enName, item.type);
     const meta = item.type === 'cardio'
       ? `${item.muscle} · ${item.reps} мин`
       : item.type === 'plank'
         ? `${item.muscle} · ${item.reps} сек`
-        : (item.weight > 0 ? `${item.muscle} · ~${item.weight} кг × ${item.reps}` : `${item.muscle} · свой вес`);
+        : (item.type === 'bodyweight' || item.weight === 0
+          ? `${item.muscle} · свой вес × ${item.reps}`
+          : `${item.muscle} · ~${item.weight} кг × ${item.reps}`);
 
-    // Находим оригинальный индекс в STRUCTURED_EXERCISES
     const origIdx = STRUCTURED_EXERCISES.indexOf(item);
     return `
       <div onclick="addCatalogExercise(${origIdx})"
@@ -166,7 +174,6 @@ function renderExerciseCatalogModal() {
     `;
   }).join('');
 
-  // Если пользователь ввёл название, которого нет в базе — предлагаем добавить своё
   if (query.length >= 2) {
     const rawTitle = document.getElementById('ex-catalog-search').value.trim();
     html += `
@@ -189,7 +196,9 @@ function addCatalogExercise(origIdx) {
     ? `Кардио: ${item.reps} мин`
     : item.type === 'plank'
       ? `Удержание: ${item.reps} сек`
-      : (item.weight > 0 ? `База: ${item.weight} кг × ${item.reps}` : `Свой вес × ${item.reps}`);
+      : (item.type === 'bodyweight' || item.weight === 0
+        ? `Свой вес × ${item.reps}`
+        : `База: ${item.weight} кг × ${item.reps}`);
 
   getCurrentExercises().push({
     id: `cat_${Date.now()}`,
@@ -197,9 +206,8 @@ function addCatalogExercise(origIdx) {
     enName: item.enName,
     type: item.type,
     muscle: item.muscle,
-    feedback: null,
     lastResult: label,
-    sets: Array.from({ length: setsCount }, () => ({ weight: item.weight, reps: item.reps, done: false }))
+    sets: Array.from({ length: setsCount }, () => ({ weight: item.weight, reps: item.reps, done: false, rpe: 'good' }))
   });
 
   saveState();
@@ -212,21 +220,18 @@ function addCatalogExercise(origIdx) {
 function addCustomNamedExercise(name) {
   if (!name || getCurrentDayObj()?.completed) return;
   const exType = detectExerciseType(name);
+  const defaultW = exType === 'weighted' ? 20 : 0;
+  const defaultR = exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 12;
+  const setsCount = exType === 'cardio' ? 1 : 3;
+
   getCurrentExercises().push({
     id: `custom_${Date.now()}`,
     name,
     enName: '',
     type: exType,
     muscle: exType === 'cardio' ? 'Кардио' : 'Своё упражнение',
-    feedback: null,
     lastResult: 'Добавлено вручную',
-    sets: exType === 'cardio'
-      ? [{ weight: 0, reps: 15, done: false }]
-      : [
-          { weight: 20, reps: 10, done: false },
-          { weight: 20, reps: 10, done: false },
-          { weight: 20, reps: 10, done: false }
-        ]
+    sets: Array.from({ length: setsCount }, () => ({ weight: defaultW, reps: defaultR, done: false, rpe: 'good' }))
   });
   saveState();
   closeAddExerciseModal();
@@ -242,24 +247,24 @@ async function suggestExerciseWithAI() {
   const currentNames = (dayObj?.exercises || []).map(e => e.name);
 
   btn.disabled = true;
-  btn.innerHTML = '<span>⏳ ИИ подбирает упражнение под твою тренировку...</span>';
+  btn.innerHTML = '<span>⏳ ИИ подбирает упражнение под твою цель...</span>';
 
   try {
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты фитнес-тренер. Подбери 1 дополнительное упражнение, которое идеально дополнит текущую тренировку и не дублирует уже имеющиеся. Отвечай ТОЛЬКО валидным JSON: {"name":"Название на русском","enName":"Exact English Exercise Name","type":"strength","muscle":"Мышца","weight":20,"reps":12,"setsCount":3}. Для кардио и упражнений со своим весом ставь weight: 0.'
+        content: 'Ты фитнес-тренер. Подбери 1 дополнительное упражнение, которое идеально дополнит текущую тренировку под цель ученика и не дублирует уже имеющиеся. Отвечай ТОЛЬКО валидным JSON: {"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":20,"reps":12,"setsCount":3}. Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
       },
       {
         role: 'user',
-        content: `Фокус дня: "${dayObj?.focus || 'Тренировка'}". Уже в тренировке: ${currentNames.join(', ') || 'пусто'}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
+        content: `Цели ученика (по приоритету): ${getGoalNamesText()}. Фокус дня: "${dayObj?.focus || 'Тренировка'}". Уже в тренировке: ${currentNames.join(', ') || 'пусто'}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
       }
     ], 0.5);
 
     if (!parsed?.name) throw new Error('Не удалось подобрать упражнение');
 
     const exType = detectExerciseType(parsed.name, parsed.type);
-    const w = exType === 'strength' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
+    const w = exType === 'weighted' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
     const r = Number(parsed.reps) || (exType === 'cardio' ? 15 : 12);
     const setsCount = exType === 'cardio' ? 1 : Math.min(Math.max(Number(parsed.setsCount) || 3, 2), 4);
 
@@ -269,9 +274,10 @@ async function suggestExerciseWithAI() {
       enName: String(parsed.enName || ''),
       type: exType,
       muscle: sanitizeMuscleLabel(parsed.muscle || 'Мышцы'),
-      feedback: null,
-      lastResult: exType === 'cardio' ? `ИИ добавил: ${r} мин` : (w > 0 ? `ИИ добавил: ${w} кг × ${r}` : `ИИ добавил: свой вес × ${r}`),
-      sets: Array.from({ length: setsCount }, () => ({ weight: w, reps: r, done: false }))
+      lastResult: exType === 'cardio'
+        ? `ИИ добавил: ${r} мин`
+        : (exType === 'bodyweight' || w === 0 ? `ИИ добавил: свой вес × ${r}` : `ИИ добавил: ${w} кг × ${r}`),
+      sets: Array.from({ length: setsCount }, () => ({ weight: w, reps: r, done: false, rpe: 'good' }))
     });
 
     saveState();
@@ -284,7 +290,7 @@ async function suggestExerciseWithAI() {
     closeAddExerciseModal();
   } finally {
     btn.disabled = false;
-    btn.innerHTML = '<span>✨ Подобрать упражнение через ИИ под сегодняшнюю тренировку</span>';
+    btn.innerHTML = '<span>✨ Подобрать упражнение через ИИ под твою цель</span>';
   }
 }
 
@@ -348,12 +354,12 @@ function closeImageZoom() {
   document.getElementById('image-zoom-modal').classList.add('hidden');
 }
 
-// ================= УПРАЖНЕНИЯ, ПОДХОДЫ, УДАЛЕНИЕ И ОБРАТНАЯ СВЯЗЬ =================
-function setExerciseFeedback(exIdx, level) {
+// ================= УПРАЖНЕНИЯ, ПОДХОДЫ, УМНАЯ ЗАМЕНА И ОЦЕНКА КАЖДОГО СЕТА =================
+function setSetRpe(exIdx, sIdx, level) {
   if (getCurrentDayObj()?.completed) return;
-  const ex = getCurrentExercises()[exIdx];
-  if (!ex) return;
-  ex.feedback = ex.feedback === level ? null : level;
+  const set = getCurrentExercises()[exIdx]?.sets?.[sIdx];
+  if (!set) return;
+  set.rpe = level;
   saveState();
   renderExercises();
   haptic('light');
@@ -361,37 +367,41 @@ function setExerciseFeedback(exIdx, level) {
 
 async function swapExercise(exIdx) {
   if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
   const exercises = getCurrentExercises();
   const ex = exercises[exIdx];
   if (!ex) return;
 
-  setStatus(`Ищу замену для «${ex.name}»...`);
+  const otherExercises = exercises
+    .filter((_, idx) => idx !== exIdx)
+    .map(e => `${e.name} (${e.muscle})`);
+
+  setStatus(`ИИ подбирает оптимальную замену под твою цель...`);
   try {
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты фитнес-тренер. Отвечай ТОЛЬКО валидным JSON вида {"name":"новое упражнение на русском","enName":"Exact English Exercise Name","type":"strength","muscle":"группа мышц","weight":20,"reps":10}. Если упражнение со своим весом или кардио — ставь weight: 0.'
+        content: 'Ты персональный фитнес-тренер. Замени указанное упражнение на наиболее эффективное под цели ученика, фокус сегодняшней тренировки и его инвентарь (не дублируя остальные упражнения дня). Отвечай ТОЛЬКО валидным JSON: {"name":"название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"группа мышц","weight":20,"reps":10}. Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
       },
       {
         role: 'user',
-        content: `Тренажер занят: "${ex.name}" (${ex.muscle}). Предложи 1 эффективный аналог на ту же мышечную группу с учетом оборудования: ${state.profile.equipment.join(', ')}. Ограничения: ${state.profile.injuries || 'нет'}.`
+        content: `Цели ученика (по приоритету): ${getGoalNamesText()}. Фокус дня: "${dayObj?.focus || 'Тренировка'}". Нужно заменить: "${ex.name}" (${ex.muscle}). Остальные упражнения в этом дне: ${otherExercises.join(', ') || 'нет'}. Доступное оборудование: ${state.profile.equipment.join(', ')}. Травмы/ограничения: ${state.profile.injuries || 'нет'}.`
       }
-    ]);
+    ], 0.45);
 
-    if (!parsed?.name) throw new Error('Не удалось получить аналог');
+    if (!parsed?.name) throw new Error('Не удалось подобрать замену');
 
     const exType = detectExerciseType(parsed.name, parsed.type);
-    const w = exType === 'strength' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
+    const w = exType === 'weighted' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
     const r = Number(parsed.reps) || (exType === 'cardio' ? 15 : 10);
     ex.name = String(parsed.name);
     ex.enName = String(parsed.enName || '');
     ex.type = exType;
     ex.muscle = sanitizeMuscleLabel(parsed.muscle || ex.muscle);
-    ex.feedback = null;
     ex.lastResult = exType === 'cardio'
       ? `Замена ИИ: ${r} мин`
-      : (w > 0 ? `Замена ИИ: ${w} кг × ${r}` : `Замена ИИ: свой вес × ${r}`);
-    ex.sets = ex.sets.map(s => ({ ...s, weight: w, reps: r, done: false }));
+      : (exType === 'bodyweight' || w === 0 ? `Замена ИИ: свой вес × ${r}` : `Замена ИИ: ${w} кг × ${r}`);
+    ex.sets = ex.sets.map(s => ({ ...s, weight: w, reps: r, done: false, rpe: 'good' }));
 
     saveState();
     renderExercises();
@@ -420,7 +430,7 @@ function addSetToExercise(exIdx) {
   const sets = exercises[exIdx]?.sets;
   if (!sets) return;
   const last = sets[sets.length - 1] || { weight: 0, reps: 10 };
-  sets.push({ weight: last.weight, reps: last.reps, done: false });
+  sets.push({ weight: last.weight, reps: last.reps, done: false, rpe: 'good' });
   saveState();
   renderExercises();
   haptic('light');
@@ -460,50 +470,77 @@ function renderExercises() {
     const vis = getExerciseVisual(ex.name, ex.enName, exType);
     const muscleText = sanitizeMuscleLabel(ex.muscle);
 
+    // Автоматически вычищаем ошибочные подписи с "кг" у упражнений со своим весом и кардио
     let subtitleText = ex.lastResult || '';
-    if (exType === 'cardio' && subtitleText.includes('кг')) {
-      subtitleText = `Интервальное кардио · ${ex.sets[0]?.reps || 15} мин`;
+    if ((exType === 'bodyweight' || exType === 'cardio' || exType === 'plank') && subtitleText.includes('кг')) {
+      const rVal = ex.sets[0]?.reps || 10;
+      subtitleText = exType === 'cardio'
+        ? `Кардио · ${rVal} мин`
+        : exType === 'plank'
+          ? `Удержание · ${rVal} сек`
+          : `Свой вес × ${rVal}`;
     }
 
     const card = document.createElement('div');
     card.className = `bg-[#13161c] border border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-msg ${isLocked ? 'opacity-85' : ''}`;
 
-    const col1Label = exType === 'cardio' ? 'СЕГМЕНТ' : 'СЕТ';
-    const col2Label = exType === 'cardio' ? 'УРОВЕНЬ' : exType === 'plank' ? 'ТИП' : 'ВЕС (КГ)';
+    const col1Label = exType === 'cardio' ? 'СЕГМ' : 'СЕТ';
+    const col2Label = exType === 'cardio' ? 'РЕЖИМ' : exType === 'plank' ? 'ТИП' : exType === 'bodyweight' ? 'НАГРУЗКА' : 'ВЕС (КГ)';
     const col3Label = exType === 'cardio' ? 'МИНУТЫ' : exType === 'plank' ? 'СЕКУНДЫ' : 'ПОВТОРЫ';
 
     const setsHtml = ex.sets.map((s, sIdx) => {
       let middleInput = '';
       if (exType === 'plank') {
-        middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-xs font-semibold text-zinc-400">Статика</div>`;
+        middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-[11px] font-semibold text-zinc-400">Статика</div>`;
       } else if (exType === 'cardio') {
-        middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-xs font-semibold text-emerald-400">Интервалы</div>`;
+        middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-[11px] font-semibold text-emerald-400">Интервалы</div>`;
+      } else if (exType === 'bodyweight') {
+        middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-[11px] font-semibold text-zinc-300">Свой вес</div>`;
       } else {
         middleInput = `<input type="number" step="0.5" value="${s.weight}" ${isLocked ? 'disabled' : ''}
           onchange="updateSet(${exIdx}, ${sIdx}, 'weight', this.value)"
           class="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-2 text-center text-sm font-semibold text-white focus:border-emerald-500 outline-none disabled:opacity-60" />`;
       }
 
+      const rpe = s.rpe || 'good';
       return `
-        <div class="grid grid-cols-12 gap-2 items-center ${s.done ? 'opacity-65' : ''}">
-          <div class="col-span-2 text-xs font-bold text-zinc-400 text-center">#${sIdx + 1}</div>
-          <div class="col-span-4">${middleInput}</div>
-          <div class="col-span-4">
-            <input type="number" value="${s.reps}" ${isLocked ? 'disabled' : ''}
-              onchange="updateSet(${exIdx}, ${sIdx}, 'reps', this.value)"
-              class="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-2 text-center text-sm font-semibold text-white focus:border-emerald-500 outline-none disabled:opacity-60" />
+        <div class="space-y-1.5 ${s.done ? 'opacity-70' : ''}">
+          <div class="grid grid-cols-12 gap-2 items-center">
+            <div class="col-span-2 text-xs font-bold text-zinc-400 text-center">#${sIdx + 1}</div>
+            <div class="col-span-4">${middleInput}</div>
+            <div class="col-span-4">
+              <input type="number" value="${s.reps}" ${isLocked ? 'disabled' : ''}
+                onchange="updateSet(${exIdx}, ${sIdx}, 'reps', this.value)"
+                class="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-2 text-center text-sm font-semibold text-white focus:border-emerald-500 outline-none disabled:opacity-60" />
+            </div>
+            <div class="col-span-2 flex justify-center">
+              <button onclick="toggleSet(${exIdx}, ${sIdx})" ${isLocked ? 'disabled' : ''}
+                class="w-9 h-9 rounded-xl flex items-center justify-center font-bold transition ${s.done ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'} disabled:cursor-default">
+                ✓
+              </button>
+            </div>
           </div>
-          <div class="col-span-2 flex justify-center">
-            <button onclick="toggleSet(${exIdx}, ${sIdx})" ${isLocked ? 'disabled' : ''}
-              class="w-9 h-9 rounded-xl flex items-center justify-center font-bold transition ${s.done ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'} disabled:cursor-default">
-              ✓
+
+          <!-- Оценка сложности конкретного подхода -->
+          <div class="flex items-center justify-end gap-1 pr-0.5">
+            <span class="text-[10px] text-zinc-500 mr-1">Ощущения:</span>
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'easy')" ${isLocked ? 'disabled' : ''}
+              class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'easy' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
+              Легко
+            </button>
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'good')" ${isLocked ? 'disabled' : ''}
+              class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'good' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
+              Норм
+            </button>
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'hard')" ${isLocked ? 'disabled' : ''}
+              class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'hard' ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
+              Тяжело
             </button>
           </div>
         </div>
       `;
     }).join('');
 
-    const fb = ex.feedback;
     const canRemoveSet = ex.sets.length > 1;
     card.innerHTML = `
       <div class="flex items-start justify-between gap-2">
@@ -520,8 +557,8 @@ function renderExercises() {
         </div>
         ${!isLocked ? `
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="swapExercise(${exIdx})" title="Заменить аналогом" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">
-              Занят ↻
+            <button onclick="swapExercise(${exIdx})" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">
+              Заменить ↻
             </button>
             <button onclick="removeExercise(${exIdx})" title="Удалить упражнение" class="w-7 h-7 rounded-xl bg-zinc-950 hover:bg-rose-950/60 border border-zinc-800 text-zinc-400 hover:text-rose-400 text-xs flex items-center justify-center">
               🗑
@@ -537,35 +574,19 @@ function renderExercises() {
         <div class="col-span-2">Готово</div>
       </div>
 
-      <div class="space-y-2">${setsHtml}</div>
+      <div class="space-y-2.5">${setsHtml}</div>
 
-      <div class="pt-1.5 border-t border-zinc-800/70 flex items-center justify-between gap-2">
-        ${!isLocked ? `
-          <div class="flex items-center gap-1.5">
-            <button onclick="addSetToExercise(${exIdx})" class="text-[11px] px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white font-medium">
-              + Сет
-            </button>
-            <button onclick="removeSetFromExercise(${exIdx})" ${!canRemoveSet ? 'disabled' : ''}
-              class="text-[11px] px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-35 font-medium">
-              − Сет
-            </button>
-          </div>
-        ` : '<span class="text-[10px] text-zinc-500">Зафиксировано</span>'}
-        <div class="flex items-center gap-1">
-          <button onclick="setExerciseFeedback(${exIdx}, 'easy')" ${isLocked ? 'disabled' : ''}
-            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'easy' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-            Легко
+      ${!isLocked ? `
+        <div class="pt-1.5 border-t border-zinc-800/70 flex items-center gap-1.5">
+          <button onclick="addSetToExercise(${exIdx})" class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white font-medium">
+            + Сет
           </button>
-          <button onclick="setExerciseFeedback(${exIdx}, 'good')" ${isLocked ? 'disabled' : ''}
-            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'good' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-            Норм
-          </button>
-          <button onclick="setExerciseFeedback(${exIdx}, 'hard')" ${isLocked ? 'disabled' : ''}
-            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'hard' ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-            Тяжело
+          <button onclick="removeSetFromExercise(${exIdx})" ${!canRemoveSet ? 'disabled' : ''}
+            class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-35 font-medium">
+            − Сет
           </button>
         </div>
-      </div>
+      ` : ''}
     `;
     container.appendChild(card);
   });
@@ -577,54 +598,77 @@ function renderBottomWorkoutFooter(dayObj) {
   const box = document.getElementById('finish-workout-box');
   if (!box) return;
 
+  const plan = getActivePlan();
+  const isAllPlanCompleted = plan?.weeks?.every(w => w.days.every(d => d.completed));
+  const isLastWeek = state.activeWeek === (plan?.weeksCount || 1) - 1;
+
+  let html = '';
+
   if (!dayObj?.completed) {
-    box.innerHTML = `
+    html += `
       <button onclick="openFinishModal()" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/30 transition">
         🏁 Завершить тренировку и обновить прогрессию
       </button>
     `;
-    return;
-  }
+  } else {
+    const sum = dayObj.summary || {};
+    const rpeLabels = { easy: '😎 Легко', good: '🔥 В самый раз', hard: '🥵 Тяжело' };
+    html += `
+      <div class="bg-[#13161c] border border-emerald-500/40 rounded-2xl p-4 space-y-3 animate-msg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <span class="w-6 h-6 rounded-full bg-emerald-500 text-zinc-950 font-black text-xs flex items-center justify-center">✓</span>
+            <div>
+              <div class="text-xs font-bold text-white">Тренировка завершена</div>
+              <div class="text-[10px] text-zinc-400">${sum.date || 'Сегодня'} · Записано в журнал</div>
+            </div>
+          </div>
+          <span class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
+            ${rpeLabels[sum.rpe] || '🔥 В самый раз'}
+          </span>
+        </div>
 
-  const sum = dayObj.summary || {};
-  const rpeLabels = { easy: '😎 Легко', good: '🔥 В самый раз', hard: '🥵 Тяжело' };
-  box.innerHTML = `
-    <div class="bg-[#13161c] border border-emerald-500/40 rounded-2xl p-4 space-y-3 animate-msg">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <span class="w-6 h-6 rounded-full bg-emerald-500 text-zinc-950 font-black text-xs flex items-center justify-center">✓</span>
-          <div>
-            <div class="text-xs font-bold text-white">Тренировка завершена</div>
-            <div class="text-[10px] text-zinc-400">${sum.date || 'Сегодня'} · Записано в журнал</div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+            <div class="text-[10px] text-zinc-500">Подходов</div>
+            <div class="text-xs font-bold text-white">${sum.doneSets || 0}</div>
+          </div>
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+            <div class="text-[10px] text-zinc-500">Тоннаж</div>
+            <div class="text-xs font-bold text-emerald-400">${sum.tonnage || 0} кг</div>
+          </div>
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+            <div class="text-[10px] text-zinc-500">Сожжено</div>
+            <div class="text-xs font-bold text-amber-400">~${sum.calories || 0} ккал</div>
           </div>
         </div>
-        <span class="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
-          ${rpeLabels[sum.rpe] || '🔥 В самый раз'}
-        </span>
+
+        ${sum.note ? `<div class="text-[11px] text-zinc-300 bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">💬 Твой отзыв: ${sum.note}</div>` : ''}
+
+        <button onclick="reopenCompletedDay()" class="w-full py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">
+          ↻ Сбросить и пройти этот день заново
+        </button>
       </div>
+    `;
+  }
 
-      <div class="grid grid-cols-3 gap-2 text-center">
-        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
-          <div class="text-[10px] text-zinc-500">Подходов</div>
-          <div class="text-xs font-bold text-white">${sum.doneSets || 0}</div>
-        </div>
-        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
-          <div class="text-[10px] text-zinc-500">Тоннаж</div>
-          <div class="text-xs font-bold text-emerald-400">${sum.tonnage || 0} кг</div>
-        </div>
-        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
-          <div class="text-[10px] text-zinc-500">Сожжено</div>
-          <div class="text-xs font-bold text-amber-400">~${sum.calories || 0} ккал</div>
-        </div>
+  // Если программа завершена (или пользователь на финальной неделе), предлагаем переход на следующий месяц
+  if (plan?.weeksCount > 1 && (isAllPlanCompleted || (isLastWeek && dayObj?.completed))) {
+    html += `
+      <div class="bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/40 rounded-2xl p-4 space-y-2.5 animate-msg">
+        <div class="text-xs font-black text-emerald-400 uppercase tracking-wider">Цикл подошёл к концу</div>
+        <div class="text-sm font-bold text-white">Готов перейти на следующий месяц с прогрессией?</div>
+        <p class="text-[11px] text-zinc-300 leading-relaxed">
+          ИИ проанализирует все твои выполненные тренировки, веса и оценки подходов за этот цикл и рассчитает прогноз достижения цели.
+        </p>
+        <button onclick="openCycleCompleteModal()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+          🚀 Подвести итоги и собрать план на новый месяц
+        </button>
       </div>
+    `;
+  }
 
-      ${sum.note ? `<div class="text-[11px] text-zinc-300 bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">💬 Твой отзыв: ${sum.note}</div>` : ''}
-
-      <button onclick="reopenCompletedDay()" class="w-full py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">
-        ↻ Сбросить и пройти этот день заново
-      </button>
-    </div>
-  `;
+  box.innerHTML = html;
 }
 
 function reopenCompletedDay() {
@@ -633,8 +677,7 @@ function reopenCompletedDay() {
   dayObj.completed = false;
   dayObj.summary = null;
   dayObj.exercises.forEach(ex => {
-    ex.feedback = null;
-    ex.sets.forEach(s => s.done = false);
+    ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
   });
   saveState();
   renderAll();
@@ -651,6 +694,7 @@ function toggleSet(exIdx, sIdx) {
   if (getCurrentDayObj()?.completed) return;
   const set = getCurrentExercises()[exIdx].sets[sIdx];
   set.done = !set.done;
+  if (set.done && !set.rpe) set.rpe = 'good';
   haptic(set.done ? 'medium' : 'light');
   if (set.done) startTimer(state.defaultRest);
   saveState();
@@ -660,8 +704,7 @@ function toggleSet(exIdx, sIdx) {
 function resetWorkout() {
   if (getCurrentDayObj()?.completed) return;
   getCurrentExercises().forEach(ex => {
-    ex.feedback = null;
-    ex.sets.forEach(s => s.done = false);
+    ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
   });
   stopTimer();
   saveState();
@@ -670,7 +713,7 @@ function resetWorkout() {
   haptic('light');
 }
 
-// ================= РАСЧЁТ СТАТИСТИКИ, ОПРОС И АДАПТАЦИЯ СЛЕДУЮЩИХ ТРЕНИРОВОК =================
+// ================= ЗАВЕРШЕНИЕ ТРЕНИРОВКИ И АДАПТАЦИЯ ПОД СЛЕДУЮЩИЕ СЕССИИ =================
 let selectedSessionRpe = 'good';
 let dislikedExercisesSet = new Set();
 
@@ -687,7 +730,7 @@ function calcWorkoutMetrics(exercises) {
         doneSets++;
         if (exType === 'cardio') {
           cardioMinutes += Number(s.reps) || 10;
-        } else if (exType === 'strength') {
+        } else if (exType === 'weighted') {
           totalTonnage += (Number(s.weight) || 0) * (Number(s.reps) || 0);
         }
       }
@@ -790,11 +833,14 @@ async function completeWorkoutAndProgress(useAI) {
       name: ex.name,
       muscle: sanitizeMuscleLabel(ex.muscle),
       type: exType,
-      weight: workingSets[0]?.weight ?? 0,
+      weight: exType === 'weighted' ? (workingSets[0]?.weight ?? 0) : 0,
       reps: workingSets[0]?.reps || 10,
       setsCount: workingSets.length,
-      setsDetail: workingSets.map(s => ({ weight: s.weight, reps: s.reps })),
-      feedback: ex.feedback || 'good',
+      setsDetail: workingSets.map(s => ({
+        weight: exType === 'weighted' ? (s.weight ?? 0) : 0,
+        reps: s.reps,
+        rpe: s.rpe || 'good'
+      })),
       disliked: dislikedList.includes(ex.name)
     };
   });
@@ -825,7 +871,7 @@ async function completeWorkoutAndProgress(useAI) {
   if (useAI) {
     aiBtn.disabled = true;
     statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-    statusEl.textContent = 'ИИ пересчитывает веса и замены под следующие тренировки...';
+    statusEl.textContent = 'ИИ анализирует каждый подход и корректирует следующие тренировки...';
 
     try {
       const nextSameWeekDay = currentWeek.days[state.activeDay + 1] || null;
@@ -834,43 +880,40 @@ async function completeWorkoutAndProgress(useAI) {
       const summary = detailedExercises.map(ex => ({
         name: ex.name,
         type: ex.type,
-        doneWeight: ex.weight,
-        doneReps: ex.reps,
-        setsCount: ex.setsCount,
-        feedback: ex.feedback,
+        setsRpe: ex.setsDetail,
         replaceRequested: ex.disliked
       }));
 
       const parsed = await callAI([
         {
           role: 'system',
-          content: `Ты тренер по силовой прогрессии. Проанализируй завершённую тренировку: оценки упражнений (easy=легко -> подними вес/повторы; good=нормально -> небольшой шаг прогрессии; hard=тяжело -> оставь или снизь), флаг replaceRequested=true (замени это упражнение на аналог) и заметку ученика.
+          content: `Ты тренер по силовой прогрессии. Проанализируй завершённую тренировку по КАЖДОМУ подходу (setsRpe: easy=легко, good=нормально, hard=тяжело — если к 3-му подходу стало hard, не повышай вес резко; если все easy — смело накинь вес/повторы). Если replaceRequested=true — замени упражнение на подходящий аналог под цели ученика.
 Отвечай ТОЛЬКО валидным JSON:
 {
-  "nextWeekExercises": [{"name":"Название на русском","enName":"Exact English Exercise Name","type":"strength","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}],
-  "nextDayTip": "короткий совет для следующей тренировки"
+  "nextWeekExercises": [{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}],
+  "nextDayTip": "короткий вывод и совет на следующую тренировку"
 }
-Для кардио и упражнений со своим весом ставь weight: 0.`
+Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0), "plank" (weight: 0).`
         },
         {
           role: 'user',
-          content: `Оценка тренировки: ${selectedSessionRpe}. Заметка: "${userNote || 'нет'}". Выполненные упражнения: ${JSON.stringify(summary)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
+          content: `Цели: ${getGoalNamesText()}. Общая оценка: ${selectedSessionRpe}. Заметка: "${userNote || 'нет'}". Детали по подходам: ${JSON.stringify(summary)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
         }
       ], 0.4);
 
       if (nextWeekDay && Array.isArray(parsed?.nextWeekExercises) && parsed.nextWeekExercises.length > 0) {
         nextWeekDay.exercises = parsed.nextWeekExercises.map((adj, idx) => {
           const exType = detectExerciseType(adj.name, adj.type);
-          const newW = exType === 'strength' ? Math.max(Number(adj.weight) || 0, 0) : 0;
+          const newW = exType === 'weighted' ? Math.max(Number(adj.weight) || 0, 0) : 0;
           const newR = Number(adj.reps) || (exType === 'cardio' ? 15 : 10);
           const newSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(adj.setsCount) || 3, 2), 6);
           const prev = summary[idx];
 
           const label = exType === 'cardio'
             ? `Адаптация ИИ: ${newR} мин`
-            : (newW > 0
-              ? `Прошлый раз: ${prev?.doneWeight ?? newW} кг × ${prev?.doneReps ?? newR} → Цель: ${newW} кг × ${newR}`
-              : `Адаптация ИИ: свой вес × ${newR}`);
+            : (exType === 'bodyweight' || newW === 0
+              ? `Адаптация ИИ: свой вес × ${newR}`
+              : `Прошлый раз: ${prev?.setsRpe?.[0]?.weight ?? newW} кг → Цель: ${newW} кг × ${newR}`);
 
           return {
             id: `prog_${Date.now()}_${idx}`,
@@ -878,9 +921,8 @@ async function completeWorkoutAndProgress(useAI) {
             enName: String(adj.enName || ''),
             type: exType,
             muscle: sanitizeMuscleLabel(adj.muscle || 'Мышцы'),
-            feedback: null,
             lastResult: label,
-            sets: Array.from({ length: newSets }, () => ({ weight: newW, reps: newR, done: false }))
+            sets: Array.from({ length: newSets }, () => ({ weight: newW, reps: newR, done: false, rpe: 'good' }))
           };
         });
       }
@@ -892,13 +934,14 @@ async function completeWorkoutAndProgress(useAI) {
             if (replacement) {
               ex.name = String(replacement.name);
               ex.enName = String(replacement.enName || '');
+              ex.type = detectExerciseType(replacement.name, replacement.type);
               ex.lastResult = 'Заменено по итогам прошлой тренировки';
             }
           }
         });
       }
 
-      setStatus(parsed?.nextDayTip ? `ИИ: ${parsed.nextDayTip}` : 'Следующие тренировки адаптированы под твой результат!');
+      setStatus(parsed?.nextDayTip ? `ИИ: ${parsed.nextDayTip}` : 'Следующие тренировки адаптированы под твои подходы!');
     } catch (err) {
       setStatus(`Сохранено в журнал (автопересчёт: ${err.message})`, true);
     } finally {
@@ -915,13 +958,176 @@ async function completeWorkoutAndProgress(useAI) {
   haptic('success');
 }
 
+// ================= ИТОГИ МЕСЯЦА, ПРОГНОЗ ЦЕЛИ И НОВЫЙ ЦИКЛ =================
+function openCycleCompleteModal() {
+  const plan = getActivePlan();
+  let sessionsCount = 0;
+  let totalTonnage = 0;
+  let totalKcal = 0;
+
+  plan.weeks.forEach(w => {
+    w.days.forEach(d => {
+      if (d.completed && d.summary) {
+        sessionsCount++;
+        totalTonnage += Number(d.summary.tonnage) || 0;
+        totalKcal += Number(d.summary.calories) || 0;
+      }
+    });
+  });
+
+  document.getElementById('cycle-stats-grid').innerHTML = `
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+      <div class="text-[10px] text-zinc-500">Тренировок</div>
+      <div class="text-sm font-bold text-white">${sessionsCount}</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+      <div class="text-[10px] text-zinc-500">Тоннаж цикла</div>
+      <div class="text-sm font-bold text-emerald-400">${totalTonnage} кг</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+      <div class="text-[10px] text-zinc-500">Сожжено</div>
+      <div class="text-sm font-bold text-amber-400">~${totalKcal} ккал</div>
+    </div>
+  `;
+
+  // Расчёт ориентировочного прогноза достижения цели
+  const curW = Number(state.profile.weight) || 80;
+  const tarW = Number(state.profile.targetWeight) || curW;
+  const diff = Math.abs(curW - tarW);
+  const mainGoalId = state.profile.goals?.[0] || 'build_muscle';
+
+  let forecastHtml = '';
+  if (diff >= 1) {
+    const weeklyRate = mainGoalId === 'lose_fat' ? 0.65 : 0.35; // кг в неделю безопасный темп
+    const estWeeks = Math.ceil(diff / weeklyRate);
+    const estMonths = Math.max(1, Math.round(estWeeks / 4.3));
+    forecastHtml = `
+      <div class="font-bold text-emerald-400">🎯 Прогноз достижения цели (${curW} → ${tarW} кг)</div>
+      <p class="text-zinc-300 leading-relaxed">
+        При текущем графике (${state.profile.frequency} дн/нед) и безопасном темпе ~${weeklyRate} кг/нед ориентировочный срок выхода на целевой вес: <span class="text-white font-bold">~${estWeeks} нед. (${estMonths} мес.)</span>.
+      </p>
+    `;
+  } else {
+    forecastHtml = `
+      <div class="font-bold text-emerald-400">🎯 Прогноз прогрессии</div>
+      <p class="text-zinc-300 leading-relaxed">
+        За следующий 4-недельный цикл планируем прибавку рабочих весов в базовых движениях на <span class="text-white font-bold">+5–10%</span> с сохранением техники.
+      </p>
+    `;
+  }
+
+  document.getElementById('cycle-forecast-box').innerHTML = forecastHtml;
+  document.getElementById('cycle-ai-status').textContent = '';
+  document.getElementById('cycle-complete-modal').classList.remove('hidden');
+  haptic('medium');
+}
+
+function closeCycleCompleteModal() {
+  document.getElementById('cycle-complete-modal').classList.add('hidden');
+}
+
+async function generateNextMonthProgram() {
+  const btn = document.getElementById('generate-next-cycle-btn');
+  const statusEl = document.getElementById('cycle-ai-status');
+  const prevPlan = getActivePlan();
+
+  btn.disabled = true;
+  btn.textContent = 'ИИ строит следующий месяц с прогрессией...';
+  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
+  statusEl.textContent = 'Анализирую историю тренировок, рабочие веса и оценки подходов...';
+
+  try {
+    const recentHistory = state.workoutHistory.slice(0, 12);
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: 'Ты элитный персональный тренер. Ученик завершил 4-недельную программу. На основе его истории выполненных тренировок, реальных весов и оценок подходов (easy/good/hard) составь НОВУЮ программу на следующий месяц (4 недели) с логичной прогрессией нагрузки (повышение весов там, где было легко, обновление упражнений для преодоления плато). Отвечай ТОЛЬКО валидным JSON: {"planTitle":"Название нового цикла","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":30,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
+      },
+      {
+        role: 'user',
+        content: `Цели (по приоритету): ${getGoalNamesText()}. Параметры: ${state.profile.weight} → ${state.profile.targetWeight} кг, график ${state.profile.frequency} дн/нед (${state.profile.days.join(', ')}), оборудование: ${state.profile.equipment.join(', ')}, травмы: ${state.profile.injuries || 'нет'}. Прошлый план: "${prevPlan.title}". История последних тренировок: ${JSON.stringify(recentHistory)}.`
+      }
+    ], 0.5);
+
+    if (!Array.isArray(parsed?.days) || parsed.days.length === 0) {
+      throw new Error('Не удалось сгенерировать новый цикл. Попробуй ещё раз.');
+    }
+
+    const weeks = [1, 2, 3, 4].map(weekNum => ({
+      weekNumber: weekNum,
+      days: parsed.days.map((d, dIdx) => ({
+        dayName: String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`),
+        focus: String(d.focus || 'Тренировка'),
+        completed: false,
+        exercises: (d.exercises || []).map((ex, exIdx) => {
+          const exType = detectExerciseType(ex.name, ex.type);
+          const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
+          const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
+          const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
+          const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
+
+          const progWeight = (exType === 'weighted' && baseW > 0)
+            ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
+            : 0;
+          const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
+          const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+
+          const planLabel = exType === 'cardio'
+            ? `Кардио: ${progReps} мин`
+            : exType === 'plank'
+              ? `Удержание: ${progReps} сек`
+              : (exType === 'bodyweight' || progWeight === 0
+                ? `Свой вес × ${progReps}`
+                : `Цикл 2 · План: ${progWeight} кг × ${progReps}`);
+
+          return {
+            id: `c2_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
+            name: String(ex.name || 'Упражнение'),
+            enName: String(ex.enName || ''),
+            type: exType,
+            muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
+            lastResult: `Нед ${weekNum} · ${planLabel}`,
+            sets: Array.from({ length: progSets }, () => ({ weight: progWeight, reps: progReps, done: false, rpe: 'good' }))
+          };
+        })
+      }))
+    }));
+
+    const nextPlan = {
+      id: `plan_${Date.now()}`,
+      title: String(parsed.planTitle || 'Цикл 2 · Прогрессия'),
+      type: 'plan',
+      createdAt: new Date().toLocaleDateString('ru-RU'),
+      weeksCount: 4,
+      weeks
+    };
+
+    state.plans.unshift(nextPlan);
+    state.activePlanId = nextPlan.id;
+    state.activeWeek = 0;
+    state.activeDay = 0;
+    saveState();
+
+    closeCycleCompleteModal();
+    renderAll();
+    setStatus(`Новый цикл «${nextPlan.title}» готов!`);
+    haptic('success');
+  } catch (err) {
+    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[16px]';
+    statusEl.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🚀 Сформировать программу на следующий месяц (ИИ)';
+  }
+}
+
 // ================= МОДАЛКА СВОДКИ ИЗ ЖУРНАЛА =================
 function openHistoryDetailModal(histIdx) {
   const item = state.workoutHistory[histIdx];
   if (!item) return;
 
   const rpeLabels = { easy: '😎 Легко', good: '🔥 В самый раз', hard: '🥵 Тяжело' };
-  const fbLabels = { easy: 'Легко', good: 'Норм', hard: 'Тяжело' };
+  const shortRpe = { easy: 'Л', good: 'Н', hard: 'Т' };
 
   document.getElementById('hd-date').textContent = `${item.date} · ${rpeLabels[item.rpe] || '🔥 В самый раз'}`;
   document.getElementById('hd-title').textContent = item.dayTitle;
@@ -949,7 +1155,13 @@ function openHistoryDetailModal(histIdx) {
     exList.innerHTML = item.exercises.map(ex => {
       const exType = detectExerciseType(ex.name, ex.type);
       const setsText = Array.isArray(ex.setsDetail) && ex.setsDetail.length > 0
-        ? ex.setsDetail.map(s => exType === 'cardio' ? `${s.reps} мин` : exType === 'plank' ? `${s.reps} сек` : (s.weight > 0 ? `${s.weight}×${s.reps}` : `${s.reps} повт`)).join(' · ')
+        ? ex.setsDetail.map(s => {
+            const mark = s.rpe ? `(${shortRpe[s.rpe] || 'Н'})` : '';
+            if (exType === 'cardio') return `${s.reps} мин ${mark}`;
+            if (exType === 'plank') return `${s.reps} сек ${mark}`;
+            if (exType === 'bodyweight' || s.weight === 0) return `${s.reps} повт ${mark}`;
+            return `${s.weight}×${s.reps} ${mark}`;
+          }).join(' · ')
         : (exType === 'cardio' ? `${ex.reps} мин` : `${ex.setsCount} × ${ex.reps}`);
 
       return `
@@ -958,9 +1170,6 @@ function openHistoryDetailModal(histIdx) {
             <div class="text-xs font-bold text-white truncate">${ex.name}</div>
             <div class="text-[11px] text-zinc-400 mt-0.5">${setsText}</div>
           </div>
-          <span class="shrink-0 text-[10px] px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 text-emerald-400 font-semibold">
-            ${fbLabels[ex.feedback] || 'Норм'}
-          </span>
         </div>
       `;
     }).join('');

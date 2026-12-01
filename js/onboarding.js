@@ -662,7 +662,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 15. Итоговая сводка сгенерированного плана с миниатюрами
   if (step === 'result_preview' && generatedPreviewPlan) {
     const week1 = generatedPreviewPlan.weeks[0];
     const selectedDay = week1.days[previewDayIdx] || week1.days[0];
@@ -700,21 +699,32 @@ function renderObStep(step, animate = true) {
 
             <div class="space-y-2 max-h-48 overflow-y-auto no-scrollbar">
               ${selectedDay.exercises.map(ex => {
-                const vis = getExerciseVisual(ex.name, ex.enName);
+                const exType = detectExerciseType(ex.name, ex.type);
+                const vis = getExerciseVisual(ex.name, ex.enName, exType);
                 const setsCount = ex.sets.length;
                 const reps = ex.sets[0]?.reps || 10;
-                const weight = ex.sets[0]?.weight || 20;
+                const weight = ex.sets[0]?.weight ?? 0;
+                const subInfo = exType === 'cardio'
+                  ? `${reps} мин · кардио`
+                  : exType === 'plank'
+                    ? `${reps} сек · удержание`
+                    : (exType === 'bodyweight' || weight === 0 ? `Свой вес · отдых ${state.defaultRest}с` : `Отдых ${state.defaultRest}с · ${weight} кг`);
+                const badgeInfo = exType === 'cardio'
+                  ? `${setsCount} × ${reps} мин`
+                  : exType === 'plank'
+                    ? `${setsCount} × ${reps} сек`
+                    : `${setsCount} × ${reps}`;
                 return `
                   <div class="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
                     <div class="flex items-center gap-2.5 min-w-0">
                       <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-lg object-cover bg-zinc-800 shrink-0" />
                       <div class="min-w-0">
                         <div class="text-xs font-bold text-white truncate">${ex.name}</div>
-                        <div class="text-[10px] text-zinc-400">Отдых ${state.defaultRest}с · ${weight} кг</div>
+                        <div class="text-[10px] text-zinc-400">${subInfo}</div>
                       </div>
                     </div>
                     <span class="shrink-0 text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
-                      ${setsCount} × ${reps}
+                      ${badgeInfo}
                     </span>
                   </div>
                 `;
@@ -883,14 +893,15 @@ function createBlankCustomWorkout() {
       days: [{
         dayName: 'Сегодня',
         focus: 'Своя программа',
+        completed: false,
         exercises: [{
           id: `ex_${Date.now()}`,
           name: 'Жим гантелей лёжа',
           enName: 'Dumbbell Bench Press',
+          type: 'weighted',
           muscle: 'Грудь',
-          feedback: null,
           lastResult: 'Свободная запись',
-          sets: [{ weight: 20, reps: 10, done: false }]
+          sets: [{ weight: 20, reps: 10, done: false, rpe: 'good' }]
         }]
       }]
     }]
@@ -932,13 +943,13 @@ async function runPlanGeneration() {
         : `Используй строго дни: ${obDraft.days.join(', ')}.`);
 
     const promptUser = isToday
-      ? `Разовая тренировка на сегодня. Фокус: ${todayFocusInput}. Длительность: ${obDraft.duration} мин. Пол: ${obDraft.gender}, вес ${obDraft.weight} кг, опыт ${obDraft.experience}. Оборудование: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}.`
+      ? `Разовая тренировка на сегодня. Фокус: ${todayFocusInput}. Главная цель: ${goalNames}. Длительность: ${obDraft.duration} мин. Пол: ${obDraft.gender}, вес ${obDraft.weight} кг, опыт ${obDraft.experience}. Оборудование: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}.`
       : `Анкета: пол ${obDraft.gender}, ${obDraft.age} лет, рост ${obDraft.height} см, вес ${obDraft.weight} кг (цель ${obDraft.targetWeight} кг). Опыт: ${obDraft.experience}, форма: ${obDraft.fitnessLevel}. Цели (по приоритету): ${goalNames}. Сон: ${obDraft.sleep}, шаги: ${obDraft.activity}, стресс: ${obDraft.stress}. ${daysRule} Длительность: ${obDraft.duration} мин. Стиль сплита: ${obDraft.splitStyle}. Кардио: ${obDraft.cardio}, разминка: ${obDraft.warmups}. Оборудование: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}. Исключить: ${obDraft.excludedExercises || 'нет'}. Пожелания: ${obDraft.extraNote || 'нет'}.`;
 
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты профессиональный персональный тренер. Отвечай ТОЛЬКО валидным JSON без markdown-пояснений: {"planTitle":"Короткое название плана","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","muscle":"Мышечная группа","weight":25,"reps":10,"setsCount":3}]}]}'
+        content: 'Ты персональный тренер. Отвечай ТОЛЬКО валидным JSON без markdown: {"planTitle":"Короткое название","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted" (упражнения с весом/тренажеры), "bodyweight" (отжимания, подтягивания, брусья, берпи — ВСЕГДА weight: 0), "cardio" (бег/вело/эллипс, в reps минуты, weight: 0), "plank" (планка, в reps секунды, weight: 0).'
       },
       { role: 'user', content: promptUser }
     ], 0.5);
@@ -955,25 +966,40 @@ async function runPlanGeneration() {
         days: parsed.days.map((d, dIdx) => ({
           dayName: String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`),
           focus: String(d.focus || 'Тренировка'),
+          completed: false,
           exercises: (d.exercises || []).map((ex, exIdx) => {
-            const baseW = Number(ex.weight) || 20;
-            const baseR = Number(ex.reps) || 10;
-            const baseSets = Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
-            const progWeight = weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2;
-            const progReps = weekNum === 4 ? baseR : baseR + (weekNum - 1);
-            const progSets = (weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+            const exType = detectExerciseType(ex.name, ex.type);
+            const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
+            const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
+            const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
+            const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
+
+            const progWeight = (exType === 'weighted' && baseW > 0)
+              ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
+              : 0;
+            const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
+            const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+
+            const planLabel = exType === 'cardio'
+              ? `Кардио: ${progReps} мин`
+              : exType === 'plank'
+                ? `Удержание: ${progReps} сек`
+                : (exType === 'bodyweight' || progWeight === 0
+                  ? `Свой вес × ${progReps}`
+                  : `План: ${progWeight} кг × ${progReps}`);
 
             return {
               id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
               name: String(ex.name || 'Упражнение'),
               enName: String(ex.enName || ''),
-              muscle: String(ex.muscle || 'Мышцы'),
-              feedback: null,
-              lastResult: isToday ? `Цель: ${progWeight} кг × ${progReps}` : `Нед ${weekNum} · План: ${progWeight} кг × ${progReps}`,
+              type: exType,
+              muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
+              lastResult: isToday ? planLabel : `Нед ${weekNum} · ${planLabel}`,
               sets: Array.from({ length: progSets }, () => ({
                 weight: progWeight,
                 reps: progReps,
-                done: false
+                done: false,
+                rpe: 'good'
               }))
             };
           })

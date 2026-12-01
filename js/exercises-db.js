@@ -1,56 +1,59 @@
-// Каталог упражнений SETLAB + поиск фото по free-exercise-db + подробная техника
+// Каталог упражнений SETLAB + поиск фото по free-exercise-db + 4 строгих типа нагрузки
 const EX_CATALOG_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
 const EX_IMG_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises';
 
 let catalogCache = JSON.parse(localStorage.getItem('setlab_ex_catalog_v1') || 'null');
 let catalogLoadingPromise = null;
 
-// Структурированный справочник популярных упражнений для быстрого добавления и поиска
+// Структурированный справочник популярных упражнений
 const STRUCTURED_EXERCISES = [
   // Грудь
-  { name: 'Жим в грудном тренажере сидя', enName: 'Leverage Chest Press', category: 'Грудь', muscle: 'Грудь', type: 'strength', weight: 45, reps: 10 },
-  { name: 'Жим гантелей на наклонной скамье', enName: 'Incline Dumbbell Press', category: 'Грудь', muscle: 'Верх груди', type: 'strength', weight: 18, reps: 10 },
-  { name: 'Жим штанги лёжа', enName: 'Barbell Bench Press - Medium Grip', category: 'Грудь', muscle: 'Грудь', type: 'strength', weight: 50, reps: 8 },
-  { name: 'Жим гантелей лёжа', enName: 'Dumbbell Bench Press', category: 'Грудь', muscle: 'Грудь', type: 'strength', weight: 20, reps: 10 },
-  { name: 'Сведение рук в кроссовере', enName: 'Cable Crossover', category: 'Грудь', muscle: 'Грудь', type: 'strength', weight: 15, reps: 12 },
-  { name: 'Отжимания от пола', enName: 'Pushups', category: 'Грудь', muscle: 'Грудь и трицепс', type: 'strength', weight: 0, reps: 15 },
-  { name: 'Отжимания на брусьях', enName: 'Dips - Chest Version', category: 'Грудь', muscle: 'Низ груди и трицепс', type: 'strength', weight: 0, reps: 10 },
+  { name: 'Жим в грудном тренажере сидя', enName: 'Leverage Chest Press', category: 'Грудь', muscle: 'Грудь', type: 'weighted', weight: 45, reps: 10 },
+  { name: 'Жим гантелей на наклонной скамье', enName: 'Incline Dumbbell Press', category: 'Грудь', muscle: 'Верх груди', type: 'weighted', weight: 18, reps: 10 },
+  { name: 'Жим штанги лёжа', enName: 'Barbell Bench Press - Medium Grip', category: 'Грудь', muscle: 'Грудь', type: 'weighted', weight: 50, reps: 8 },
+  { name: 'Жим гантелей лёжа', enName: 'Dumbbell Bench Press', category: 'Грудь', muscle: 'Грудь', type: 'weighted', weight: 20, reps: 10 },
+  { name: 'Сведение рук в кроссовере', enName: 'Cable Crossover', category: 'Грудь', muscle: 'Грудь', type: 'weighted', weight: 15, reps: 12 },
+  { name: 'Отжимания от пола', enName: 'Pushups', category: 'Грудь', muscle: 'Грудь и трицепс', type: 'bodyweight', weight: 0, reps: 15 },
+  { name: 'Отжимания на брусьях', enName: 'Dips - Chest Version', category: 'Грудь', muscle: 'Низ груди и трицепс', type: 'bodyweight', weight: 0, reps: 10 },
 
   // Спина
-  { name: 'Тяга верхнего блока широким хватом', enName: 'Wide-Grip Lat Pulldown', category: 'Спина', muscle: 'Широчайшие спины', type: 'strength', weight: 45, reps: 12 },
-  { name: 'Тяга нижнего блока к поясу сидя', enName: 'Seated Cable Rows', category: 'Спина', muscle: 'Середина спины', type: 'strength', weight: 40, reps: 12 },
-  { name: 'Тяга гантели одной рукой в наклоне', enName: 'One-Arm Dumbbell Row', category: 'Спина', muscle: 'Широчайшие спины', type: 'strength', weight: 18, reps: 10 },
-  { name: 'Подтягивания (или в гравитроне)', enName: 'Pullups', category: 'Спина', muscle: 'Спина и бицепс', type: 'strength', weight: 0, reps: 8 },
-  { name: 'Гиперэкстензия', enName: 'Hyperextensions (Back Extensions)', category: 'Спина', muscle: 'Разгибатели спины', type: 'strength', weight: 0, reps: 15 },
+  { name: 'Тяга верхнего блока широким хватом', enName: 'Wide-Grip Lat Pulldown', category: 'Спина', muscle: 'Широчайшие спины', type: 'weighted', weight: 45, reps: 12 },
+  { name: 'Тяга нижнего блока к поясу сидя', enName: 'Seated Cable Rows', category: 'Спина', muscle: 'Середина спины', type: 'weighted', weight: 40, reps: 12 },
+  { name: 'Тяга гантели одной рукой в наклоне', enName: 'One-Arm Dumbbell Row', category: 'Спина', muscle: 'Широчайшие спины', type: 'weighted', weight: 18, reps: 10 },
+  { name: 'Подтягивания широким хватом', enName: 'Pullups', category: 'Спина', muscle: 'Спина и бицепс', type: 'bodyweight', weight: 0, reps: 8 },
+  { name: 'Австралийские подтягивания', enName: 'Inverted Row', category: 'Спина', muscle: 'Спина и задние дельты', type: 'bodyweight', weight: 0, reps: 12 },
+  { name: 'Гиперэкстензия', enName: 'Hyperextensions (Back Extensions)', category: 'Спина', muscle: 'Разгибатели спины', type: 'bodyweight', weight: 0, reps: 15 },
 
   // Ноги и ягодицы
-  { name: 'Жим ногами в тренажере', enName: 'Leg Press', category: 'Ноги', muscle: 'Квадрицепс и ягодицы', type: 'strength', weight: 90, reps: 12 },
-  { name: 'Приседания с гантелью (Гоблет)', enName: 'Goblet Squat', category: 'Ноги', muscle: 'Ноги и ягодицы', type: 'strength', weight: 16, reps: 12 },
-  { name: 'Приседания со штангой', enName: 'Barbell Squat', category: 'Ноги', muscle: 'Квадрицепс и ягодицы', type: 'strength', weight: 50, reps: 8 },
-  { name: 'Выпады с гантелями', enName: 'Dumbbell Lunges', category: 'Ноги', muscle: 'Ноги и ягодицы', type: 'strength', weight: 12, reps: 10 },
-  { name: 'Разгибание ног сидя в тренажере', enName: 'Leg Extensions', category: 'Ноги', muscle: 'Квадрицепс', type: 'strength', weight: 35, reps: 12 },
-  { name: 'Сгибание ног лёжа в тренажере', enName: 'Lying Leg Curls', category: 'Ноги', muscle: 'Бицепс бедра', type: 'strength', weight: 30, reps: 12 },
-  { name: 'Румынская тяга с гантелями', enName: 'Romanian Deadlift With Dumbbells', category: 'Ноги', muscle: 'Бицепс бедра и ягодицы', type: 'strength', weight: 18, reps: 10 },
-  { name: 'Ягодичный мост со штангой', enName: 'Barbell Hip Thrust', category: 'Ноги', muscle: 'Ягодицы', type: 'strength', weight: 40, reps: 12 },
-  { name: 'Подъём на носки стоя (икры)', enName: 'Standing Calf Raises', category: 'Ноги', muscle: 'Икроножные', type: 'strength', weight: 30, reps: 15 },
+  { name: 'Жим ногами в тренажере', enName: 'Leg Press', category: 'Ноги', muscle: 'Квадрицепс и ягодицы', type: 'weighted', weight: 90, reps: 12 },
+  { name: 'Приседания с гантелью (Гоблет)', enName: 'Goblet Squat', category: 'Ноги', muscle: 'Ноги и ягодицы', type: 'weighted', weight: 16, reps: 12 },
+  { name: 'Приседания с весом тела', enName: 'Bodyweight Squat', category: 'Ноги', muscle: 'Квадрицепс и ягодицы', type: 'bodyweight', weight: 0, reps: 15 },
+  { name: 'Приседания со штангой', enName: 'Barbell Squat', category: 'Ноги', muscle: 'Квадрицепс и ягодицы', type: 'weighted', weight: 50, reps: 8 },
+  { name: 'Выпады с гантелями', enName: 'Dumbbell Lunges', category: 'Ноги', muscle: 'Ноги и ягодицы', type: 'weighted', weight: 12, reps: 10 },
+  { name: 'Выпады без веса', enName: 'Bodyweight Walking Lunge', category: 'Ноги', muscle: 'Ноги и ягодицы', type: 'bodyweight', weight: 0, reps: 12 },
+  { name: 'Разгибание ног сидя в тренажере', enName: 'Leg Extensions', category: 'Ноги', muscle: 'Квадрицепс', type: 'weighted', weight: 35, reps: 12 },
+  { name: 'Сгибание ног лёжа в тренажере', enName: 'Lying Leg Curls', category: 'Ноги', muscle: 'Бицепс бедра', type: 'weighted', weight: 30, reps: 12 },
+  { name: 'Румынская тяга с гантелями', enName: 'Romanian Deadlift With Dumbbells', category: 'Ноги', muscle: 'Бицепс бедра и ягодицы', type: 'weighted', weight: 18, reps: 10 },
+  { name: 'Ягодичный мост со штангой', enName: 'Barbell Hip Thrust', category: 'Ноги', muscle: 'Ягодицы', type: 'weighted', weight: 40, reps: 12 },
+  { name: 'Подъём на носки стоя (икры)', enName: 'Standing Calf Raises', category: 'Ноги', muscle: 'Икроножные', type: 'weighted', weight: 30, reps: 15 },
 
   // Плечи
-  { name: 'Махи гантелями в стороны стоя', enName: 'Side Lateral Raise', category: 'Плечи', muscle: 'Средняя дельта', type: 'strength', weight: 8, reps: 15 },
-  { name: 'Жим гантелей сидя на плечи', enName: 'Dumbbell Shoulder Press', category: 'Плечи', muscle: 'Передняя и средняя дельта', type: 'strength', weight: 14, reps: 10 },
-  { name: 'Обратные разведения на заднюю дельту', enName: 'Reverse Machine Flyes', category: 'Плечи', muscle: 'Задняя дельта', type: 'strength', weight: 25, reps: 15 },
-  { name: 'Тяга каната к лицу (Face Pull)', enName: 'Face Pull', category: 'Плечи', muscle: 'Задняя дельта и верх спины', type: 'strength', weight: 20, reps: 15 },
+  { name: 'Махи гантелями в стороны стоя', enName: 'Side Lateral Raise', category: 'Плечи', muscle: 'Средняя дельта', type: 'weighted', weight: 8, reps: 15 },
+  { name: 'Жим гантелей сидя на плечи', enName: 'Dumbbell Shoulder Press', category: 'Плечи', muscle: 'Передняя и средняя дельта', type: 'weighted', weight: 14, reps: 10 },
+  { name: 'Обратные разведения на заднюю дельту', enName: 'Reverse Machine Flyes', category: 'Плечи', muscle: 'Задняя дельта', type: 'weighted', weight: 25, reps: 15 },
+  { name: 'Тяга каната к лицу (Face Pull)', enName: 'Face Pull', category: 'Плечи', muscle: 'Задняя дельта и верх спины', type: 'weighted', weight: 20, reps: 15 },
 
   // Руки
-  { name: 'Разгибание рук на верхнем блоке (канат)', enName: 'Triceps Pushdown - Rope Attachment', category: 'Руки', muscle: 'Трицепс', type: 'strength', weight: 20, reps: 12 },
-  { name: 'Французский жим с гантелями лёжа', enName: 'Lying Dumbbell Tricep Extension', category: 'Руки', muscle: 'Трицепс', type: 'strength', weight: 10, reps: 12 },
-  { name: 'Подъём гантелей на бицепс стоя', enName: 'Dumbbell Bicep Curl', category: 'Руки', muscle: 'Бицепс', type: 'strength', weight: 12, reps: 12 },
-  { name: 'Молотки с гантелями', enName: 'Hammer Curls', category: 'Руки', muscle: 'Бицепс и плечелучевая', type: 'strength', weight: 12, reps: 12 },
-  { name: 'Сгибание рук со штангой EZ', enName: 'EZ-Bar Curl', category: 'Руки', muscle: 'Бицепс', type: 'strength', weight: 20, reps: 10 },
+  { name: 'Разгибание рук на верхнем блоке (канат)', enName: 'Triceps Pushdown - Rope Attachment', category: 'Руки', muscle: 'Трицепс', type: 'weighted', weight: 20, reps: 12 },
+  { name: 'Обратные отжимания от скамьи', enName: 'Bench Dips', category: 'Руки', muscle: 'Трицепс', type: 'bodyweight', weight: 0, reps: 12 },
+  { name: 'Подъём гантелей на бицепс стоя', enName: 'Dumbbell Bicep Curl', category: 'Руки', muscle: 'Бицепс', type: 'weighted', weight: 12, reps: 12 },
+  { name: 'Молотки с гантелями', enName: 'Hammer Curls', category: 'Руки', muscle: 'Бицепс и плечелучевая', type: 'weighted', weight: 12, reps: 12 },
+  { name: 'Сгибание рук со штангой EZ', enName: 'EZ-Bar Curl', category: 'Руки', muscle: 'Бицепс', type: 'weighted', weight: 20, reps: 10 },
 
   // Пресс и Кардио
   { name: 'Планка на локтях', enName: 'Plank', category: 'Пресс и Кардио', muscle: 'Пресс и кор', type: 'plank', weight: 0, reps: 45 },
-  { name: 'Скручивания в тренажере на пресс', enName: 'Ab Crunch Machine', category: 'Пресс и Кардио', muscle: 'Пресс', type: 'strength', weight: 25, reps: 15 },
-  { name: 'Подъём ног в висе / упоре', enName: 'Hanging Leg Raise', category: 'Пресс и Кардио', muscle: 'Нижний пресс', type: 'strength', weight: 0, reps: 12 },
+  { name: 'Скручивания на полу', enName: 'Crunches', category: 'Пресс и Кардио', muscle: 'Пресс', type: 'bodyweight', weight: 0, reps: 20 },
+  { name: 'Подъём ног в висе / упоре', enName: 'Hanging Leg Raise', category: 'Пресс и Кардио', muscle: 'Нижний пресс', type: 'bodyweight', weight: 0, reps: 12 },
   { name: 'Интервальный бег на дорожке (HIIT)', enName: 'Running, Treadmill', category: 'Пресс и Кардио', muscle: 'Кардио и выносливость', type: 'cardio', weight: 0, reps: 15 },
   { name: 'Ходьба в гору на беговой дорожке', enName: 'Walking, Treadmill', category: 'Пресс и Кардио', muscle: 'Кардио и жиросжигание', type: 'cardio', weight: 0, reps: 20 },
   { name: 'Велотренажёр', enName: 'Bicycling, Stationary', category: 'Пресс и Кардио', muscle: 'Кардио и ноги', type: 'cardio', weight: 0, reps: 20 },
@@ -59,10 +62,20 @@ const STRUCTURED_EXERCISES = [
 
 const CARDIO_KEYWORDS = [
   'бег', 'дорожк', 'вело', 'эллипс', 'скакалк', 'гребл', 'спринт',
-  'кардио', 'ходьб', 'степпер', 'run', 'treadmill', 'cycling', 'bike', 'elliptical', 'rowing', 'jump rope'
+  'кардио', 'ходьб', 'степпер', 'hiit', 'run', 'treadmill', 'cycling', 'bike', 'elliptical', 'rowing', 'jump rope'
 ];
 
 const PLANK_KEYWORDS = ['планка', 'plank', 'удержание', 'стульчик', 'вакуум'];
+
+const BODYWEIGHT_KEYWORDS = [
+  'отжиман', 'подтягиван', 'брусь', 'с весом тела', 'собственным весом', 'своим весом',
+  'берпи', 'бёрпи', 'скручиван', 'гиперэкстенз', 'подъем ног', 'подъём ног',
+  'лодочка', 'велосипед на пресс', 'джампинг', 'прыжки', 'pushup', 'push-up', 'pullup', 'pull-up', 'dips', 'bodyweight', 'crunch', 'burpee'
+];
+
+const EXTERNAL_LOAD_KEYWORDS = [
+  'штангой', 'штанг', 'гантел', 'тренажер', 'тренажёр', 'блок', 'кроссовер', 'гир', 'блин', 'эспандер', 'резинк', 'гравитрон'
+];
 
 const RU_TO_EN_TOKENS = {
   'бег': ['running', 'treadmill'],
@@ -96,6 +109,7 @@ const RU_TO_EN_TOKENS = {
   'поясу': ['seated', 'row'],
   'наклоне': ['bent', 'over', 'row'],
   'подтягивания': ['pull-up', 'pullup', 'chin-up'],
+  'австралийские': ['inverted', 'row'],
   'гравитрон': ['assisted', 'pull-up'],
   'румынская': ['romanian', 'deadlift'],
   'становая': ['deadlift'],
@@ -141,14 +155,21 @@ function sanitizeMuscleLabel(muscle) {
   return m;
 }
 
+// Строгое определение типа упражнения: 'cardio' | 'plank' | 'bodyweight' | 'weighted'
 function detectExerciseType(name, explicitType = '') {
-  if (explicitType === 'cardio' || explicitType === 'plank' || explicitType === 'strength') {
-    return explicitType;
-  }
   const lower = String(name || '').toLowerCase();
-  if (CARDIO_KEYWORDS.some(k => lower.includes(k))) return 'cardio';
-  if (PLANK_KEYWORDS.some(k => lower.includes(k))) return 'plank';
-  return 'strength';
+
+  if (CARDIO_KEYWORDS.some(k => lower.includes(k)) || explicitType === 'cardio') return 'cardio';
+  if (PLANK_KEYWORDS.some(k => lower.includes(k)) || explicitType === 'plank') return 'plank';
+
+  // Если явно указан внешний снаряд (гантели, штанга, тренажер, блок) — это weighted
+  const hasExternalLoad = EXTERNAL_LOAD_KEYWORDS.some(k => lower.includes(k));
+  if (!hasExternalLoad && (BODYWEIGHT_KEYWORDS.some(k => lower.includes(k)) || explicitType === 'bodyweight')) {
+    return 'bodyweight';
+  }
+
+  if (explicitType === 'weighted' || explicitType === 'strength') return 'weighted';
+  return 'weighted';
 }
 
 function buildDetailedGuide(exerciseName, type) {
@@ -170,15 +191,23 @@ function buildDetailedGuide(exerciseName, type) {
     };
   }
 
-  if (lower.includes('жим') || lower.includes('отжиман')) {
+  if (type === 'bodyweight') {
+    return {
+      setup: 'Займи устойчивое положение, напряги мышцы кора и ягодицы, чтобы тело не провисало в пояснице.',
+      execution: 'Выполняй повторения в полной амплитуде без рывков: 2 секунды на опускание, пауза в нижней точке и уверенный подъём.',
+      breathing: 'Вдох при опускании вниз, чёткий выдох на усилии при подъёме корпуса.'
+    };
+  }
+
+  if (lower.includes('жим')) {
     return {
       setup: 'Сведи лопатки и прижми их к опоре, стопы плотно упри в пол. Кисти держи строго над локтями.',
-      execution: 'Плавно опусти вес/корпус за 2 секунды до растяжения целевых мышц, затем мощно выжми на выдохе без полного щелчка в локтях.',
+      execution: 'Плавно опусти вес за 2 секунды до растяжения целевых мышц, затем мощно выжми на выдохе без полного щелчка в локтях.',
       breathing: 'Вдох при опускании снаряда вниз, мощный выдох в самой сложной точке подъёма.'
     };
   }
 
-  if (lower.includes('тяга') || lower.includes('подтягиван')) {
+  if (lower.includes('тяга')) {
     return {
       setup: 'Опусти плечи вниз от ушей, зафиксируй ровную спину и естественный прогиб в пояснице.',
       execution: 'Начинай движение со сведения лопаток и тяни рукоять локтями назад/вниз, задерживаясь на 1 секунду в пиковой точке.',
