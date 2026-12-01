@@ -17,7 +17,18 @@ function setStatus(text, isError = false) {
   const el = document.getElementById('ai-status');
   if (!el) return;
   el.textContent = text;
-  el.className = `text-[11px] min-h-[14px] ${isError ? 'text-rose-400' : 'text-zinc-400'}`;
+  el.className = `text-[11px] min-h-[14px] truncate ${isError ? 'text-rose-400' : 'text-zinc-400'}`;
+}
+
+function getTodayIsoDate() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function formatShortRuDate(isoDate) {
+  if (!isoDate || !isoDate.includes('-')) return '';
+  const [, m, d] = isoDate.split('-');
+  return `${d}.${m}`;
 }
 
 function getCurrentDayObj() {
@@ -30,6 +41,38 @@ function getGoalNamesText() {
   return (state.profile.goals || ['build_muscle'])
     .map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id)
     .join(', ');
+}
+
+// ================= КАЛЕНДАРЬ И АВТОЗАКРЫТИЕ ПРОСРОЧЕННЫХ ТРЕНИРОВОК =================
+function syncCalendarAndAutoSkip() {
+  const plan = getActivePlan();
+  if (!plan || !Array.isArray(plan.weeks)) return;
+
+  const todayIso = getTodayIsoDate();
+  let changed = false;
+
+  plan.weeks.forEach(w => {
+    w.days.forEach(d => {
+      if (!d.scheduledDate) {
+        const dayIndexMap = { 'Пн': 0, 'Вт': 1, 'Ср': 2, 'Чт': 3, 'Пт': 4, 'Сб': 5, 'Вс': 6 };
+        const now = new Date();
+        const todayDow = (now.getDay() + 6) % 7;
+        const mondayBase = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+        const offsetDow = dayIndexMap[d.dayName] !== undefined ? dayIndexMap[d.dayName] : 0;
+        const dt = new Date(mondayBase.getFullYear(), mondayBase.getMonth(), mondayBase.getDate() + (w.weekNumber - 1) * 7 + offsetDow);
+        d.scheduledDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+        changed = true;
+      }
+
+      if (d.scheduledDate < todayIso && !d.completed && !d.skipped) {
+        d.skipped = true;
+        d.skipReason = 'auto';
+        changed = true;
+      }
+    });
+  });
+
+  if (changed) saveState();
 }
 
 // ================= НАВИГАЦИЯ ПО ПЛАНУ =================
@@ -48,11 +91,11 @@ function renderPlanNavigation() {
     weekContainer.classList.remove('hidden');
     weekContainer.innerHTML = plan.weeks.map((w, idx) => {
       const active = idx === state.activeWeek;
-      const allDaysDone = w.days.every(d => d.completed);
+      const allClosed = w.days.every(d => d.completed || d.skipped);
       return `
         <button onclick="selectWeek(${idx})"
           class="py-1.5 rounded-xl text-xs font-bold border transition ${active ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-950 text-zinc-400 border-zinc-800'}">
-          ${allDaysDone ? '✓ ' : ''}Нед ${w.weekNumber}
+          ${allClosed ? '✓ ' : ''}Нед ${w.weekNumber}
         </button>
       `;
     }).join('');
@@ -60,21 +103,32 @@ function renderPlanNavigation() {
 
   const currentWeek = plan.weeks[state.activeWeek] || plan.weeks[0];
   const dayContainer = document.getElementById('day-selector');
+  const todayIso = getTodayIsoDate();
+
   dayContainer.innerHTML = currentWeek.days.map((d, idx) => {
     const active = idx === state.activeDay;
-    const doneMark = d.completed ? '✓ ' : '';
+    const isToday = d.scheduledDate === todayIso;
+    const statusMark = d.completed ? '✓ ' : d.skipped ? '⏭ ' : (isToday ? '● ' : '');
+    const shortDate = formatShortRuDate(d.scheduledDate);
+
     return `
       <button onclick="selectDay(${idx})"
-        class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold border transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-        ${doneMark}${d.dayName} · ${d.focus}
+        class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold border transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : d.skipped ? 'bg-zinc-950/60 border-zinc-800/60 text-zinc-500' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+        ${statusMark}${d.dayName}${shortDate ? ` (${shortDate})` : ''} · ${d.focus}
       </button>
     `;
   }).join('');
 
   const activeDayObj = currentWeek.days[state.activeDay];
-  const isLocked = Boolean(activeDayObj?.completed);
+  const isLocked = Boolean(activeDayObj?.completed || activeDayObj?.skipped);
+  const statusSuffix = activeDayObj?.completed
+    ? ' · Завершено'
+    : activeDayObj?.skipped
+      ? ' · Пропущено'
+      : (activeDayObj?.scheduledDate === todayIso ? ' · Сегодня' : '');
+
   document.getElementById('plan-subtitle').textContent = activeDayObj
-    ? `${activeDayObj.focus}${isLocked ? ' · Завершено' : ''}`
+    ? `${activeDayObj.focus}${statusSuffix}`
     : '';
 
   const topActions = document.getElementById('workout-top-actions');
@@ -82,6 +136,11 @@ function renderPlanNavigation() {
 
   const extraBar = document.getElementById('add-extra-ex-bar');
   if (extraBar) extraBar.classList.toggle('hidden', isLocked);
+
+  const earlyCycleBtn = document.getElementById('early-finish-cycle-btn');
+  if (earlyCycleBtn) {
+    earlyCycleBtn.classList.toggle('hidden', plan.weeksCount <= 1);
+  }
 }
 
 function selectWeek(idx) {
@@ -105,7 +164,8 @@ let selectedCatalogCategory = 'Все';
 const CATALOG_CATEGORIES = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс и Кардио'];
 
 function openAddExerciseModal() {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   selectedCatalogCategory = 'Все';
   const searchInput = document.getElementById('ex-catalog-search');
   if (searchInput) searchInput.value = '';
@@ -189,7 +249,8 @@ function renderExerciseCatalogModal() {
 
 function addCatalogExercise(origIdx) {
   const item = STRUCTURED_EXERCISES[origIdx];
-  if (!item || getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (!item || dayObj?.completed || dayObj?.skipped) return;
 
   const setsCount = item.type === 'cardio' ? 1 : 3;
   const label = item.type === 'cardio'
@@ -218,7 +279,8 @@ function addCatalogExercise(origIdx) {
 }
 
 function addCustomNamedExercise(name) {
-  if (!name || getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (!name || dayObj?.completed || dayObj?.skipped) return;
   const exType = detectExerciseType(name);
   const defaultW = exType === 'weighted' ? 20 : 0;
   const defaultR = exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 12;
@@ -241,9 +303,9 @@ function addCustomNamedExercise(name) {
 }
 
 async function suggestExerciseWithAI() {
-  if (getCurrentDayObj()?.completed) return;
-  const btn = document.getElementById('ai-suggest-ex-btn');
   const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
+  const btn = document.getElementById('ai-suggest-ex-btn');
   const currentNames = (dayObj?.exercises || []).map(e => e.name);
 
   btn.disabled = true;
@@ -356,7 +418,8 @@ function closeImageZoom() {
 
 // ================= УПРАЖНЕНИЯ, ПОДХОДЫ, УМНАЯ ЗАМЕНА И ОЦЕНКА КАЖДОГО СЕТА =================
 function setSetRpe(exIdx, sIdx, level) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const set = getCurrentExercises()[exIdx]?.sets?.[sIdx];
   if (!set) return;
   set.rpe = level;
@@ -366,8 +429,8 @@ function setSetRpe(exIdx, sIdx, level) {
 }
 
 async function swapExercise(exIdx) {
-  if (getCurrentDayObj()?.completed) return;
   const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const exercises = getCurrentExercises();
   const ex = exercises[exIdx];
   if (!ex) return;
@@ -413,7 +476,8 @@ async function swapExercise(exIdx) {
 }
 
 function removeExercise(exIdx) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const exercises = getCurrentExercises();
   const target = exercises[exIdx];
   if (!target) return;
@@ -425,7 +489,8 @@ function removeExercise(exIdx) {
 }
 
 function addSetToExercise(exIdx) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const exercises = getCurrentExercises();
   const sets = exercises[exIdx]?.sets;
   if (!sets) return;
@@ -437,7 +502,8 @@ function addSetToExercise(exIdx) {
 }
 
 function removeSetFromExercise(exIdx) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const exercises = getCurrentExercises();
   const sets = exercises[exIdx]?.sets;
   if (!sets || sets.length <= 1) return;
@@ -451,7 +517,7 @@ function renderExercises() {
   const container = document.getElementById('exercises-list');
   container.innerHTML = '';
   const dayObj = getCurrentDayObj();
-  const isLocked = Boolean(dayObj?.completed);
+  const isLocked = Boolean(dayObj?.completed || dayObj?.skipped);
   const exercises = getCurrentExercises();
 
   if (exercises.length === 0) {
@@ -470,7 +536,6 @@ function renderExercises() {
     const vis = getExerciseVisual(ex.name, ex.enName, exType);
     const muscleText = sanitizeMuscleLabel(ex.muscle);
 
-    // Автоматически вычищаем ошибочные подписи с "кг" у упражнений со своим весом и кардио
     let subtitleText = ex.lastResult || '';
     if ((exType === 'bodyweight' || exType === 'cardio' || exType === 'plank') && subtitleText.includes('кг')) {
       const rVal = ex.sets[0]?.reps || 10;
@@ -482,7 +547,7 @@ function renderExercises() {
     }
 
     const card = document.createElement('div');
-    card.className = `bg-[#13161c] border border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-msg ${isLocked ? 'opacity-85' : ''}`;
+    card.className = `bg-[#13161c] border border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-msg ${isLocked ? 'opacity-80' : ''}`;
 
     const col1Label = exType === 'cardio' ? 'СЕГМ' : 'СЕТ';
     const col2Label = exType === 'cardio' ? 'РЕЖИМ' : exType === 'plank' ? 'ТИП' : exType === 'bodyweight' ? 'НАГРУЗКА' : 'ВЕС (КГ)';
@@ -521,7 +586,6 @@ function renderExercises() {
             </div>
           </div>
 
-          <!-- Оценка сложности конкретного подхода -->
           <div class="flex items-center justify-end gap-1 pr-0.5">
             <span class="text-[10px] text-zinc-500 mr-1">Ощущения:</span>
             <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'easy')" ${isLocked ? 'disabled' : ''}
@@ -594,20 +658,73 @@ function renderExercises() {
   renderBottomWorkoutFooter(dayObj);
 }
 
+// ================= ПРОПУСК ТРЕНИРОВКИ И НИЖНЯЯ ПАНЕЛЬ ДНЯ =================
+function skipCurrentWorkout() {
+  const plan = getActivePlan();
+  const currentWeek = plan.weeks[state.activeWeek];
+  const currentDay = currentWeek.days[state.activeDay];
+  if (!currentDay || currentDay.completed || currentDay.skipped) return;
+
+  currentDay.skipped = true;
+  currentDay.skipReason = 'manual';
+
+  const nextWeekDay = plan.weeks[state.activeWeek + 1]?.days?.[state.activeDay];
+  if (nextWeekDay && !nextWeekDay.completed) {
+    nextWeekDay.exercises.forEach(ex => {
+      if (!ex.lastResult.includes('пропущена')) {
+        ex.lastResult = `Прошлая сессия пропущена · плавная нагрузка`;
+      }
+    });
+  }
+
+  stopTimer();
+  saveState();
+  renderAll();
+  setStatus('Тренировка отмечена как пропущенная — ИИ учтёт это в следующем цикле');
+  haptic('medium');
+}
+
 function renderBottomWorkoutFooter(dayObj) {
   const box = document.getElementById('finish-workout-box');
   if (!box) return;
 
   const plan = getActivePlan();
-  const isAllPlanCompleted = plan?.weeks?.every(w => w.days.every(d => d.completed));
+  const isAllPlanClosed = plan?.weeks?.every(w => w.days.every(d => d.completed || d.skipped));
   const isLastWeek = state.activeWeek === (plan?.weeksCount || 1) - 1;
 
   let html = '';
 
-  if (!dayObj?.completed) {
+  if (dayObj?.skipped) {
+    const reasonText = dayObj.skipReason === 'auto'
+      ? `День (${formatShortRuDate(dayObj.scheduledDate)}) прошёл без отметки — закрыто автоматически`
+      : 'Ты отметил эту тренировку как пропущенную';
+
+    html += `
+      <div class="bg-[#13161c] border border-zinc-700/80 rounded-2xl p-4 space-y-3 animate-msg">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <span class="w-7 h-7 rounded-full bg-zinc-800 text-zinc-300 font-bold text-xs flex items-center justify-center">⏭</span>
+            <div>
+              <div class="text-xs font-bold text-white">Тренировка пропущена</div>
+              <div class="text-[11px] text-zinc-400">${reasonText}</div>
+            </div>
+          </div>
+        </div>
+        <p class="text-[11px] text-zinc-400 leading-relaxed">
+          ИИ учтёт этот пропуск при адаптации следующей недели и расчёте новой программы, чтобы не перегрузить мышцы после паузы.
+        </p>
+        <button onclick="reopenCompletedDay()" class="w-full py-2.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-emerald-400 font-semibold">
+          ↻ Восстановить и пройти этот день
+        </button>
+      </div>
+    `;
+  } else if (!dayObj?.completed) {
     html += `
       <button onclick="openFinishModal()" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/30 transition">
         🏁 Завершить тренировку и обновить прогрессию
+      </button>
+      <button onclick="skipCurrentWorkout()" class="w-full py-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 text-xs text-zinc-400 font-semibold transition">
+        ⏭ Пропустить эту тренировку
       </button>
     `;
   } else {
@@ -652,14 +769,13 @@ function renderBottomWorkoutFooter(dayObj) {
     `;
   }
 
-  // Если программа завершена (или пользователь на финальной неделе), предлагаем переход на следующий месяц
-  if (plan?.weeksCount > 1 && (isAllPlanCompleted || (isLastWeek && dayObj?.completed))) {
+  if (plan?.weeksCount > 1 && (isAllPlanClosed || (isLastWeek && (dayObj?.completed || dayObj?.skipped)))) {
     html += `
       <div class="bg-gradient-to-br from-emerald-500/15 to-teal-500/10 border border-emerald-500/40 rounded-2xl p-4 space-y-2.5 animate-msg">
-        <div class="text-xs font-black text-emerald-400 uppercase tracking-wider">Цикл подошёл к концу</div>
-        <div class="text-sm font-bold text-white">Готов перейти на следующий месяц с прогрессией?</div>
+        <div class="text-xs font-black text-emerald-400 uppercase tracking-wider">Время нового цикла</div>
+        <div class="text-sm font-bold text-white">Сформировать программу на следующий месяц?</div>
         <p class="text-[11px] text-zinc-300 leading-relaxed">
-          ИИ проанализирует все твои выполненные тренировки, веса и оценки подходов за этот цикл и рассчитает прогноз достижения цели.
+          ИИ учтёт реально пройденные тренировки, пропущенные дни и твои рабочие веса, чтобы выстроить адекватную прогрессию.
         </p>
         <button onclick="openCycleCompleteModal()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
           🚀 Подвести итоги и собрать план на новый месяц
@@ -675,6 +791,8 @@ function reopenCompletedDay() {
   const dayObj = getCurrentDayObj();
   if (!dayObj) return;
   dayObj.completed = false;
+  dayObj.skipped = false;
+  dayObj.skipReason = '';
   dayObj.summary = null;
   dayObj.exercises.forEach(ex => {
     ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
@@ -685,13 +803,15 @@ function reopenCompletedDay() {
 }
 
 function updateSet(exIdx, sIdx, field, val) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   getCurrentExercises()[exIdx].sets[sIdx][field] = Number(val);
   saveState();
 }
 
 function toggleSet(exIdx, sIdx) {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   const set = getCurrentExercises()[exIdx].sets[sIdx];
   set.done = !set.done;
   if (set.done && !set.rpe) set.rpe = 'good';
@@ -702,7 +822,8 @@ function toggleSet(exIdx, sIdx) {
 }
 
 function resetWorkout() {
-  if (getCurrentDayObj()?.completed) return;
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
   getCurrentExercises().forEach(ex => {
     ex.sets.forEach(s => { s.done = false; s.rpe = 'good'; });
   });
@@ -816,7 +937,7 @@ async function completeWorkoutAndProgress(useAI) {
   const plan = getActivePlan();
   const currentWeek = plan.weeks[state.activeWeek];
   const currentDay = currentWeek.days[state.activeDay];
-  if (currentDay.completed) return;
+  if (currentDay.completed || currentDay.skipped) return;
 
   const statusEl = document.getElementById('finish-ai-status');
   const aiBtn = document.getElementById('finish-apply-ai-btn');
@@ -871,11 +992,12 @@ async function completeWorkoutAndProgress(useAI) {
   if (useAI) {
     aiBtn.disabled = true;
     statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-    statusEl.textContent = 'ИИ анализирует каждый подход и корректирует следующие тренировки...';
+    statusEl.textContent = 'ИИ анализирует каждый подход, пропуски и корректирует программу...';
 
     try {
       const nextSameWeekDay = currentWeek.days[state.activeDay + 1] || null;
       const nextWeekDay = plan.weeks[state.activeWeek + 1]?.days?.[state.activeDay] || null;
+      const skippedInWeek = currentWeek.days.filter(d => d.skipped).map(d => `${d.dayName} (${d.focus})`);
 
       const summary = detailedExercises.map(ex => ({
         name: ex.name,
@@ -887,7 +1009,7 @@ async function completeWorkoutAndProgress(useAI) {
       const parsed = await callAI([
         {
           role: 'system',
-          content: `Ты тренер по силовой прогрессии. Проанализируй завершённую тренировку по КАЖДОМУ подходу (setsRpe: easy=легко, good=нормально, hard=тяжело — если к 3-му подходу стало hard, не повышай вес резко; если все easy — смело накинь вес/повторы). Если replaceRequested=true — замени упражнение на подходящий аналог под цели ученика.
+          content: `Ты тренер по силовой прогрессии. Проанализируй завершённую тренировку по КАЖДОМУ подходу (setsRpe: easy=легко, good=нормально, hard=тяжело) и учти пропущенные дни текущей недели. Если replaceRequested=true — замени упражнение на подходящий аналог под цели ученика.
 Отвечай ТОЛЬКО валидным JSON:
 {
   "nextWeekExercises": [{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}],
@@ -897,7 +1019,7 @@ async function completeWorkoutAndProgress(useAI) {
         },
         {
           role: 'user',
-          content: `Цели: ${getGoalNamesText()}. Общая оценка: ${selectedSessionRpe}. Заметка: "${userNote || 'нет'}". Детали по подходам: ${JSON.stringify(summary)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
+          content: `Цели: ${getGoalNamesText()}. Общая оценка: ${selectedSessionRpe}. Пропущенные дни в этой неделе: ${skippedInWeek.join(', ') || 'нет'}. Заметка: "${userNote || 'нет'}". Детали по подходам: ${JSON.stringify(summary)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
         }
       ], 0.4);
 
@@ -958,66 +1080,109 @@ async function completeWorkoutAndProgress(useAI) {
   haptic('success');
 }
 
-// ================= ИТОГИ МЕСЯЦА, ПРОГНОЗ ЦЕЛИ И НОВЫЙ ЦИКЛ =================
-function openCycleCompleteModal() {
-  const plan = getActivePlan();
-  let sessionsCount = 0;
+// ================= ИТОГИ ЦИКЛА (ДОСРОЧНО ИЛИ ПО ОКОНЧАНИИ) И НОВЫЙ МЕСЯЦ =================
+function getPlanProgressStats(plan) {
+  let completedCount = 0;
+  let skippedCount = 0;
+  let remainingCount = 0;
   let totalTonnage = 0;
   let totalKcal = 0;
+  const completedSessions = [];
+  const skippedSessions = [];
 
   plan.weeks.forEach(w => {
     w.days.forEach(d => {
-      if (d.completed && d.summary) {
-        sessionsCount++;
-        totalTonnage += Number(d.summary.tonnage) || 0;
-        totalKcal += Number(d.summary.calories) || 0;
+      if (d.completed) {
+        completedCount++;
+        totalTonnage += Number(d.summary?.tonnage) || 0;
+        totalKcal += Number(d.summary?.calories) || 0;
+        completedSessions.push({
+          week: w.weekNumber,
+          day: d.dayName,
+          focus: d.focus,
+          rpe: d.summary?.rpe || 'good',
+          exercises: d.exercises.map(ex => ({
+            name: ex.name,
+            type: detectExerciseType(ex.name, ex.type),
+            sets: ex.sets.map(s => ({ weight: s.weight, reps: s.reps, rpe: s.rpe || 'good' }))
+          }))
+        });
+      } else if (d.skipped) {
+        skippedCount++;
+        skippedSessions.push(`Нед ${w.weekNumber} · ${d.dayName} (${d.focus})`);
+      } else {
+        remainingCount++;
       }
     });
   });
 
+  return {
+    completedCount,
+    skippedCount,
+    remainingCount,
+    totalTonnage,
+    totalKcal,
+    completedSessions,
+    skippedSessions
+  };
+}
+
+function openCycleCompleteModal() {
+  const plan = getActivePlan();
+  const stats = getPlanProgressStats(plan);
+
   document.getElementById('cycle-stats-grid').innerHTML = `
-    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
-      <div class="text-[10px] text-zinc-500">Тренировок</div>
-      <div class="text-sm font-bold text-white">${sessionsCount}</div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Пройдено</div>
+      <div class="text-xs font-bold text-emerald-400">${stats.completedCount}</div>
     </div>
-    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
-      <div class="text-[10px] text-zinc-500">Тоннаж цикла</div>
-      <div class="text-sm font-bold text-emerald-400">${totalTonnage} кг</div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Пропущено</div>
+      <div class="text-xs font-bold text-rose-400">${stats.skippedCount}</div>
     </div>
-    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Тоннаж</div>
+      <div class="text-xs font-bold text-white">${stats.totalTonnage} кг</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
       <div class="text-[10px] text-zinc-500">Сожжено</div>
-      <div class="text-sm font-bold text-amber-400">~${totalKcal} ккал</div>
+      <div class="text-xs font-bold text-amber-400">~${stats.totalKcal} ккал</div>
     </div>
   `;
 
-  // Расчёт ориентировочного прогноза достижения цели
   const curW = Number(state.profile.weight) || 80;
   const tarW = Number(state.profile.targetWeight) || curW;
   const diff = Math.abs(curW - tarW);
   const mainGoalId = state.profile.goals?.[0] || 'build_muscle';
 
+  const totalPassed = stats.completedCount + stats.skippedCount;
+  const adherenceRatio = totalPassed > 0 ? Math.max(stats.completedCount / totalPassed, 0.4) : 1;
+
   let forecastHtml = '';
   if (diff >= 1) {
-    const weeklyRate = mainGoalId === 'lose_fat' ? 0.65 : 0.35; // кг в неделю безопасный темп
-    const estWeeks = Math.ceil(diff / weeklyRate);
+    const baseRate = mainGoalId === 'lose_fat' ? 0.65 : 0.35;
+    const realRate = Math.max(Number((baseRate * adherenceRatio).toFixed(2)), 0.25);
+    const estWeeks = Math.ceil(diff / realRate);
     const estMonths = Math.max(1, Math.round(estWeeks / 4.3));
     forecastHtml = `
       <div class="font-bold text-emerald-400">🎯 Прогноз достижения цели (${curW} → ${tarW} кг)</div>
       <p class="text-zinc-300 leading-relaxed">
-        При текущем графике (${state.profile.frequency} дн/нед) и безопасном темпе ~${weeklyRate} кг/нед ориентировочный срок выхода на целевой вес: <span class="text-white font-bold">~${estWeeks} нед. (${estMonths} мес.)</span>.
+        С учётом твоей фактической регулярности (${stats.completedCount} выполнено, ${stats.skippedCount} пропущено) темп составит ~${realRate} кг/нед. Ориентировочный срок выхода на целевой вес: <span class="text-white font-bold">~${estWeeks} нед. (${estMonths} мес.)</span>.
       </p>
     `;
   } else {
     forecastHtml = `
       <div class="font-bold text-emerald-400">🎯 Прогноз прогрессии</div>
       <p class="text-zinc-300 leading-relaxed">
-        За следующий 4-недельный цикл планируем прибавку рабочих весов в базовых движениях на <span class="text-white font-bold">+5–10%</span> с сохранением техники.
+        Новый цикл подстроит стартовые веса под твои реальные результаты (${stats.completedCount} сессий) и плавно компенсирует пропущенные дни.
       </p>
     `;
   }
 
   document.getElementById('cycle-forecast-box').innerHTML = forecastHtml;
-  document.getElementById('cycle-ai-status').textContent = '';
+  document.getElementById('cycle-ai-status').textContent = stats.remainingCount > 0
+    ? `Оставшиеся ${stats.remainingCount} дн. текущего плана будут закрыты досрочно.`
+    : '';
   document.getElementById('cycle-complete-modal').classList.remove('hidden');
   haptic('medium');
 }
@@ -1030,22 +1195,22 @@ async function generateNextMonthProgram() {
   const btn = document.getElementById('generate-next-cycle-btn');
   const statusEl = document.getElementById('cycle-ai-status');
   const prevPlan = getActivePlan();
+  const stats = getPlanProgressStats(prevPlan);
 
   btn.disabled = true;
   btn.textContent = 'ИИ строит следующий месяц с прогрессией...';
   statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-  statusEl.textContent = 'Анализирую историю тренировок, рабочие веса и оценки подходов...';
+  statusEl.textContent = 'Анализирую выполненные тренировки, пропуски и оценки подходов...';
 
   try {
-    const recentHistory = state.workoutHistory.slice(0, 12);
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты элитный персональный тренер. Ученик завершил 4-недельную программу. На основе его истории выполненных тренировок, реальных весов и оценок подходов (easy/good/hard) составь НОВУЮ программу на следующий месяц (4 недели) с логичной прогрессией нагрузки (повышение весов там, где было легко, обновление упражнений для преодоления плато). Отвечай ТОЛЬКО валидным JSON: {"planTitle":"Название нового цикла","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":30,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
+        content: 'Ты элитный персональный тренер. Ученик завершил текущий цикл (возможно досрочно). На основе реально выполненных тренировок, их оценок по подходам (easy/good/hard) и списка пропущенных дней составь НОВУЮ программу на следующий месяц (4 недели) с адекватной прогрессией (не завышай веса на те группы мышц, дни которых часто пропускались; повышай там, где было легко). Отвечай ТОЛЬКО валидным JSON: {"planTitle":"Название нового цикла","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":30,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
       },
       {
         role: 'user',
-        content: `Цели (по приоритету): ${getGoalNamesText()}. Параметры: ${state.profile.weight} → ${state.profile.targetWeight} кг, график ${state.profile.frequency} дн/нед (${state.profile.days.join(', ')}), оборудование: ${state.profile.equipment.join(', ')}, травмы: ${state.profile.injuries || 'нет'}. Прошлый план: "${prevPlan.title}". История последних тренировок: ${JSON.stringify(recentHistory)}.`
+        content: `Цели (по приоритету): ${getGoalNamesText()}. Параметры: ${state.profile.weight} → ${state.profile.targetWeight} кг, график ${state.profile.frequency} дн/нед (${state.profile.days.join(', ')}), оборудование: ${state.profile.equipment.join(', ')}, травмы: ${state.profile.injuries || 'нет'}. Прошлый план: "${prevPlan.title}". Реально выполнено сессий: ${stats.completedCount}, пропущено: ${stats.skippedCount} (${stats.skippedSessions.join('; ') || 'нет'}). Детали выполненных тренировок: ${JSON.stringify(stats.completedSessions.slice(-8))}.`
       }
     ], 0.5);
 
@@ -1053,59 +1218,86 @@ async function generateNextMonthProgram() {
       throw new Error('Не удалось сгенерировать новый цикл. Попробуй ещё раз.');
     }
 
+    prevPlan.weeks.forEach(w => {
+      w.days.forEach(d => {
+        if (!d.completed && !d.skipped) {
+          d.skipped = true;
+          d.skipReason = 'early_finish';
+        }
+      });
+    });
+
+    const dayIndexMap = { 'Пн': 0, 'Вт': 1, 'Ср': 2, 'Чт': 3, 'Пт': 4, 'Сб': 5, 'Вс': 6 };
+    const now = new Date();
+    const todayDow = (now.getDay() + 6) % 7;
+    const mondayBase = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+
     const weeks = [1, 2, 3, 4].map(weekNum => ({
       weekNumber: weekNum,
-      days: parsed.days.map((d, dIdx) => ({
-        dayName: String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`),
-        focus: String(d.focus || 'Тренировка'),
-        completed: false,
-        exercises: (d.exercises || []).map((ex, exIdx) => {
-          const exType = detectExerciseType(ex.name, ex.type);
-          const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
-          const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
-          const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
-          const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
+      days: parsed.days.map((d, dIdx) => {
+        const dName = String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`);
+        const offsetDow = dayIndexMap[dName] !== undefined ? dayIndexMap[dName] : dIdx;
+        const targetDate = new Date(mondayBase.getFullYear(), mondayBase.getMonth(), mondayBase.getDate() + (weekNum - 1) * 7 + offsetDow);
+        const isoDate = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}-${String(targetDate.getDate()).padStart(2, '0')}`;
 
-          const progWeight = (exType === 'weighted' && baseW > 0)
-            ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
-            : 0;
-          const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
-          const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+        return {
+          dayName: dName,
+          scheduledDate: isoDate,
+          focus: String(d.focus || 'Тренировка'),
+          completed: false,
+          skipped: false,
+          skipReason: '',
+          exercises: (d.exercises || []).map((ex, exIdx) => {
+            const exType = detectExerciseType(ex.name, ex.type);
+            const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
+            const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
+            const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
+            const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
 
-          const planLabel = exType === 'cardio'
-            ? `Кардио: ${progReps} мин`
-            : exType === 'plank'
-              ? `Удержание: ${progReps} сек`
-              : (exType === 'bodyweight' || progWeight === 0
-                ? `Свой вес × ${progReps}`
-                : `Цикл 2 · План: ${progWeight} кг × ${progReps}`);
+            const progWeight = (exType === 'weighted' && baseW > 0)
+              ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
+              : 0;
+            const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
+            const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
 
-          return {
-            id: `c2_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
-            name: String(ex.name || 'Упражнение'),
-            enName: String(ex.enName || ''),
-            type: exType,
-            muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
-            lastResult: `Нед ${weekNum} · ${planLabel}`,
-            sets: Array.from({ length: progSets }, () => ({ weight: progWeight, reps: progReps, done: false, rpe: 'good' }))
-          };
-        })
-      }))
+            const planLabel = exType === 'cardio'
+              ? `Кардио: ${progReps} мин`
+              : exType === 'plank'
+                ? `Удержание: ${progReps} сек`
+                : (exType === 'bodyweight' || progWeight === 0
+                  ? `Свой вес × ${progReps}`
+                  : `Новый цикл · План: ${progWeight} кг × ${progReps}`);
+
+            return {
+              id: `c2_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
+              name: String(ex.name || 'Упражнение'),
+              enName: String(ex.enName || ''),
+              type: exType,
+              muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
+              lastResult: `Нед ${weekNum} · ${planLabel}`,
+              sets: Array.from({ length: progSets }, () => ({ weight: progWeight, reps: progReps, done: false, rpe: 'good' }))
+            };
+          })
+        };
+      })
     }));
 
     const nextPlan = {
       id: `plan_${Date.now()}`,
-      title: String(parsed.planTitle || 'Цикл 2 · Прогрессия'),
+      title: String(parsed.planTitle || 'Новый цикл · Прогрессия'),
       type: 'plan',
       createdAt: new Date().toLocaleDateString('ru-RU'),
       weeksCount: 4,
       weeks
     };
 
+    const todayIso = getTodayIsoDate();
+    const firstValidDayIdx = Math.max(weeks[0].days.findIndex(d => d.scheduledDate >= todayIso), 0);
+
     state.plans.unshift(nextPlan);
     state.activePlanId = nextPlan.id;
     state.activeWeek = 0;
-    state.activeDay = 0;
+    state.activeDay = firstValidDayIdx;
     saveState();
 
     closeCycleCompleteModal();
@@ -1117,7 +1309,7 @@ async function generateNextMonthProgram() {
     statusEl.textContent = err.message;
   } finally {
     btn.disabled = false;
-    btn.textContent = '🚀 Сформировать программу на следующий месяц (ИИ)';
+    btn.textContent = '🚀 Завершить этот план и собрать новый месяц (ИИ)';
   }
 }
 
@@ -1225,6 +1417,7 @@ function switchActivePlan(planId) {
   state.activePlanId = planId;
   state.activeWeek = 0;
   state.activeDay = 0;
+  syncCalendarAndAutoSkip();
   saveState();
   renderAll();
   switchTab('workout');
@@ -1245,6 +1438,12 @@ function deletePlan(planId) {
 }
 
 function renderSettings() {
+  const activePlan = getActivePlan();
+  const finishCycleBtn = document.getElementById('settings-finish-cycle-btn');
+  if (finishCycleBtn) {
+    finishCycleBtn.classList.toggle('hidden', !activePlan || activePlan.weeksCount <= 1);
+  }
+
   document.getElementById('plans-count-badge').textContent = `Всего: ${state.plans.length}`;
   const plansContainer = document.getElementById('saved-plans-list');
   plansContainer.innerHTML = state.plans.map(p => {
@@ -1332,6 +1531,7 @@ function switchTab(tab) {
 }
 
 function renderAll() {
+  syncCalendarAndAutoSkip();
   renderPlanNavigation();
   renderExercises();
   renderSettings();

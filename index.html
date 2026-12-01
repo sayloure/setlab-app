@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=10" />
+  <link rel="stylesheet" href="css/styles.css?v=11" />
 </head>
 <body class="pb-28">
 
@@ -76,7 +76,7 @@
             <button onclick="openAddExerciseModal()" class="text-[11px] text-emerald-400 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 font-semibold">
               + Упр.
             </button>
-            <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+            <button onclick="resetWorkout()" class="text-[11px] text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
               Сброс
             </button>
           </div>
@@ -84,7 +84,14 @@
 
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
         <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
-        <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px]"></div>
+
+        <!-- Строка статуса и кнопка досрочного завершения цикла -->
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px] truncate"></div>
+          <button id="early-finish-cycle-btn" onclick="openCycleCompleteModal()" class="hidden shrink-0 text-[11px] text-amber-400 hover:text-amber-300 font-semibold">
+            Завершить цикл ↗
+          </button>
+        </div>
       </div>
 
       <!-- Список упражнений -->
@@ -97,8 +104,8 @@
         </button>
       </div>
 
-      <!-- Кнопка завершения ИЛИ сводка завершённого дня + переход на следующий месяц -->
-      <div id="finish-workout-box" class="pt-1 space-y-3"></div>
+      <!-- Кнопка завершения, пропуска ИЛИ сводка завершённого/пропущенного дня -->
+      <div id="finish-workout-box" class="pt-1 space-y-2.5"></div>
     </section>
 
     <!-- ВКЛАДКА 2: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ -->
@@ -110,7 +117,7 @@
           </div>
           <div>
             <div class="text-xs font-bold text-white">Персональный ИИ-тренер</div>
-            <div class="text-[11px] text-zinc-400">Помнит диалог, план и оценки подходов</div>
+            <div class="text-[11px] text-zinc-400">Помнит диалог, пропуски и оценки подходов</div>
           </div>
         </div>
         <button onclick="clearCoachChat()" class="text-[11px] text-zinc-400 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
@@ -157,6 +164,9 @@
           <span id="plans-count-badge" class="text-[11px] text-zinc-400">1 план</span>
         </div>
         <div id="saved-plans-list" class="space-y-2"></div>
+        <button id="settings-finish-cycle-btn" onclick="openCycleCompleteModal()" class="w-full py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold">
+          🏁 Завершить текущий план и собрать новый месяц
+        </button>
       </div>
 
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
@@ -263,18 +273,18 @@
     </div>
   </div>
 
-  <!-- МОДАЛКА ИТОГОВ МЕСЯЦА И ГЕНЕРАЦИИ СЛЕДУЮЩЕГО ЦИКЛА -->
+  <!-- МОДАЛКА ИТОГОВ ЦИКЛА (ДОСРОЧНО ИЛИ ПО ОКОНЧАНИИ) И НОВЫЙ МЕСЯЦ -->
   <div id="cycle-complete-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-emerald-500/40 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[88vh] overflow-y-auto no-scrollbar">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <span class="text-[11px] text-emerald-400 font-bold uppercase tracking-wider">Цикл завершён</span>
-          <h3 class="text-base font-bold text-white leading-snug">Итоги месяца и прогноз цели</h3>
+          <span class="text-[11px] text-emerald-400 font-bold uppercase tracking-wider">Подведение итогов цикла</span>
+          <h3 class="text-base font-bold text-white leading-snug">Статистика и план на новый месяц</h3>
         </div>
         <button onclick="closeCycleCompleteModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
       </div>
 
-      <div id="cycle-stats-grid" class="grid grid-cols-3 gap-2 text-center"></div>
+      <div id="cycle-stats-grid" class="grid grid-cols-4 gap-1.5 text-center"></div>
 
       <div id="cycle-forecast-box" class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-1.5 text-xs"></div>
 
@@ -282,7 +292,7 @@
 
       <button id="generate-next-cycle-btn" onclick="generateNextMonthProgram()"
         class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/40">
-        🚀 Сформировать программу на следующий месяц (ИИ)
+        🚀 Завершить этот план и собрать новый месяц (ИИ)
       </button>
     </div>
   </div>
@@ -380,11 +390,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=10"></script>
-  <script src="js/api.js?v=10"></script>
-  <script src="js/exercises-db.js?v=10"></script>
-  <script src="js/onboarding.js?v=10"></script>
-  <script src="js/coach.js?v=10"></script>
-  <script src="js/app.js?v=10"></script>
+  <script src="js/state.js?v=11"></script>
+  <script src="js/api.js?v=11"></script>
+  <script src="js/exercises-db.js?v=11"></script>
+  <script src="js/onboarding.js?v=11"></script>
+  <script src="js/coach.js?v=11"></script>
+  <script src="js/app.js?v=11"></script>
 </body>
 </html>

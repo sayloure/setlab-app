@@ -738,7 +738,7 @@ function renderObStep(step, animate = true) {
             Все планы
           </button>
           <button onclick="finishOnboardingPreview('workout')" class="py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
-            Начать День 1 →
+            Начать тренировку →
           </button>
         </div>
       </div>
@@ -882,18 +882,25 @@ function submitNotes() {
 }
 
 function createBlankCustomWorkout() {
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
   const customPlan = {
     id: `plan_${Date.now()}`,
     title: 'Свободная тренировка',
     type: 'custom',
-    createdAt: new Date().toLocaleDateString('ru-RU'),
+    createdAt: now.toLocaleDateString('ru-RU'),
+    startDate: todayIso,
     weeksCount: 1,
     weeks: [{
       weekNumber: 1,
       days: [{
         dayName: 'Сегодня',
+        scheduledDate: todayIso,
         focus: 'Своя программа',
         completed: false,
+        skipped: false,
+        skipReason: '',
         exercises: [{
           id: `ex_${Date.now()}`,
           name: 'Жим гантелей лёжа',
@@ -958,52 +965,69 @@ async function runPlanGeneration() {
       throw new Error('ИИ вернул пустой план. Нажми ещё раз.');
     }
 
+    const dayIndexMap = { 'Пн': 0, 'Вт': 1, 'Ср': 2, 'Чт': 3, 'Пт': 4, 'Сб': 5, 'Вс': 6 };
+    const now = new Date();
+    const todayDow = (now.getDay() + 6) % 7;
+    const mondayBase = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow);
+
     const weeksCount = isToday ? 1 : 4;
     const weeks = Array.from({ length: weeksCount }, (_, wIdx) => {
       const weekNum = wIdx + 1;
       return {
         weekNumber: weekNum,
-        days: parsed.days.map((d, dIdx) => ({
-          dayName: String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`),
-          focus: String(d.focus || 'Тренировка'),
-          completed: false,
-          exercises: (d.exercises || []).map((ex, exIdx) => {
-            const exType = detectExerciseType(ex.name, ex.type);
-            const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
-            const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
-            const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
-            const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
+        days: parsed.days.map((d, dIdx) => {
+          const dName = String(d.dayName || WEEK_DAYS[dIdx] || `День ${dIdx + 1}`);
+          const offsetDow = dayIndexMap[dName] !== undefined ? dayIndexMap[dName] : dIdx;
+          const targetDate = isToday
+            ? new Date(now.getFullYear(), now.getMonth(), now.getDate())
+            : new Date(mondayBase.getFullYear(), mondayBase.getMonth(), mondayBase.getDate() + wIdx * 7 + offsetDow);
+          const isoDate = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}-${String(targetDate.getDate()).padStart(2, '0')}`;
 
-            const progWeight = (exType === 'weighted' && baseW > 0)
-              ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
-              : 0;
-            const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
-            const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
+          return {
+            dayName: dName,
+            scheduledDate: isoDate,
+            focus: String(d.focus || 'Тренировка'),
+            completed: false,
+            skipped: false,
+            skipReason: '',
+            exercises: (d.exercises || []).map((ex, exIdx) => {
+              const exType = detectExerciseType(ex.name, ex.type);
+              const rawW = ex.weight !== undefined && ex.weight !== null ? Number(ex.weight) : 0;
+              const baseW = exType === 'weighted' ? Math.max(rawW, 0) : 0;
+              const baseR = Number(ex.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
+              const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
 
-            const planLabel = exType === 'cardio'
-              ? `Кардио: ${progReps} мин`
-              : exType === 'plank'
-                ? `Удержание: ${progReps} сек`
-                : (exType === 'bodyweight' || progWeight === 0
-                  ? `Свой вес × ${progReps}`
-                  : `План: ${progWeight} кг × ${progReps}`);
+              const progWeight = (exType === 'weighted' && baseW > 0)
+                ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
+                : 0;
+              const progReps = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
+              const progSets = (exType !== 'cardio' && weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
 
-            return {
-              id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
-              name: String(ex.name || 'Упражнение'),
-              enName: String(ex.enName || ''),
-              type: exType,
-              muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
-              lastResult: isToday ? planLabel : `Нед ${weekNum} · ${planLabel}`,
-              sets: Array.from({ length: progSets }, () => ({
-                weight: progWeight,
-                reps: progReps,
-                done: false,
-                rpe: 'good'
-              }))
-            };
-          })
-        }))
+              const planLabel = exType === 'cardio'
+                ? `Кардио: ${progReps} мин`
+                : exType === 'plank'
+                  ? `Удержание: ${progReps} сек`
+                  : (exType === 'bodyweight' || progWeight === 0
+                    ? `Свой вес × ${progReps}`
+                    : `План: ${progWeight} кг × ${progReps}`);
+
+              return {
+                id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
+                name: String(ex.name || 'Упражнение'),
+                enName: String(ex.enName || ''),
+                type: exType,
+                muscle: sanitizeMuscleLabel(ex.muscle || 'Мышцы'),
+                lastResult: isToday ? planLabel : `Нед ${weekNum} · ${planLabel}`,
+                sets: Array.from({ length: progSets }, () => ({
+                  weight: progWeight,
+                  reps: progReps,
+                  done: false,
+                  rpe: 'good'
+                }))
+              };
+            })
+          };
+        })
       };
     });
 
@@ -1012,6 +1036,7 @@ async function runPlanGeneration() {
       title: String(parsed.planTitle || (isToday ? `Тренировка · ${todayFocusInput}` : 'Персональный цикл (4 нед.)')),
       type: isToday ? 'today' : 'plan',
       createdAt: new Date().toLocaleDateString('ru-RU'),
+      startDate: `${mondayBase.getFullYear()}-${String(mondayBase.getMonth() + 1).padStart(2, '0')}-${String(mondayBase.getDate()).padStart(2, '0')}`,
       weeksCount,
       weeks
     };
@@ -1023,16 +1048,21 @@ async function runPlanGeneration() {
       state.dailyGenerations.count += 1;
     }
 
+    let firstValidDayIdx = 0;
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const foundIdx = weeks[0].days.findIndex(d => d.scheduledDate >= todayIso);
+    if (foundIdx !== -1) firstValidDayIdx = foundIdx;
+
     state.profile = obDraft;
     state.plans.unshift(newPlan);
     state.activePlanId = newPlan.id;
     state.activeWeek = 0;
-    state.activeDay = 0;
+    state.activeDay = firstValidDayIdx;
     state.onboarded = true;
     saveState();
 
     generatedPreviewPlan = newPlan;
-    previewDayIdx = 0;
+    previewDayIdx = firstValidDayIdx;
     goToStep('result_preview', null, 'Готово! Вот твоя программа — нажимай на дни недели, чтобы посмотреть упражнения.');
     haptic('success');
   } catch (err) {
