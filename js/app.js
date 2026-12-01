@@ -549,8 +549,9 @@ function selectDay(idx) {
   haptic('light');
 }
 
-// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ =================
+// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (ПОЛНЫЙ КАТАЛОГ ~900+ УПРАЖНЕНИЙ) =================
 let selectedCatalogCategory = 'Все';
+let currentCatalogRenderedItems = [];
 const CATALOG_CATEGORIES = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс и Кардио'];
 
 function openAddExerciseModal() {
@@ -588,17 +589,21 @@ function renderExerciseCatalogModal() {
     }).join('');
   }
 
-  const query = (document.getElementById('ex-catalog-search')?.value || '').trim().toLowerCase();
-  const filtered = STRUCTURED_EXERCISES.filter(item => {
-    const matchCat = selectedCatalogCategory === 'Все' || item.category === selectedCatalogCategory;
-    const matchQuery = !query || item.name.toLowerCase().includes(query) || item.muscle.toLowerCase().includes(query);
-    return matchCat && matchQuery;
-  });
+  const rawQuery = document.getElementById('ex-catalog-search')?.value || '';
+  currentCatalogRenderedItems = searchCombinedExerciseCatalog(selectedCatalogCategory, rawQuery);
 
   const listBox = document.getElementById('ex-catalog-list');
   if (!listBox) return;
 
-  let html = filtered.map(item => {
+  const totalBaseCount = Array.isArray(catalogCache) ? catalogCache.length : STRUCTURED_EXERCISES.length;
+  let html = `
+    <div class="text-[10px] text-zinc-500 px-1 flex items-center justify-between">
+      <span>Найдено: ${currentCatalogRenderedItems.length}</span>
+      <span>Всего в базе: ~${totalBaseCount} упр.</span>
+    </div>
+  `;
+
+  html += currentCatalogRenderedItems.map((item, renderIdx) => {
     const vis = getExerciseVisual(item.name, item.enName, item.type);
     const meta = item.type === 'cardio'
       ? `${item.muscle} · ${item.reps} мин`
@@ -608,9 +613,8 @@ function renderExerciseCatalogModal() {
           ? `${item.muscle} · свой вес × ${item.reps}`
           : `${item.muscle} · ~${item.weight} кг × ${item.reps}`);
 
-    const origIdx = STRUCTURED_EXERCISES.indexOf(item);
     return `
-      <div onclick="addCatalogExercise(${origIdx})"
+      <div onclick="addRenderedCatalogExercise(${renderIdx})"
         class="p-2.5 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2.5 cursor-pointer transition">
         <div class="flex items-center gap-2.5 min-w-0">
           <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-xl object-cover bg-zinc-800 shrink-0" />
@@ -624,8 +628,8 @@ function renderExerciseCatalogModal() {
     `;
   }).join('');
 
-  if (query.length >= 2) {
-    const rawTitle = document.getElementById('ex-catalog-search').value.trim();
+  if (rawQuery.trim().length >= 2) {
+    const rawTitle = rawQuery.trim();
     html += `
       <button onclick="addCustomNamedExercise('${rawTitle.replace(/'/g, "\\'")}')"
         class="w-full p-3 rounded-2xl bg-zinc-900 border border-dashed border-zinc-700 text-xs text-zinc-300 font-semibold text-center">
@@ -637,8 +641,8 @@ function renderExerciseCatalogModal() {
   listBox.innerHTML = html || '<div class="text-xs text-zinc-500 text-center py-6">Ничего не найдено</div>';
 }
 
-function addCatalogExercise(origIdx) {
-  const item = STRUCTURED_EXERCISES[origIdx];
+function addRenderedCatalogExercise(renderIdx) {
+  const item = currentCatalogRenderedItems[renderIdx];
   const dayObj = getCurrentDayObj();
   if (!item || dayObj?.completed || dayObj?.skipped) return;
 
@@ -850,7 +854,6 @@ async function swapExercise(exIdx) {
 
     if (!parsed?.name) throw new Error('Не удалось подобрать замену');
 
-    // Сохраняем исходное упражнение из плана перед первой заменой, чтобы можно было вернуть
     if (!ex.originalExercise) {
       ex.originalExercise = {
         name: ex.name,
