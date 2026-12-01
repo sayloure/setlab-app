@@ -1,4 +1,4 @@
-// Живой чат с ИИ-тренером SETLAB с возможностью править активный план на лету
+// Живой чат с ИИ-тренером SETLAB с памятью диалога и правкой плана на лету
 
 let pendingPlanPatch = null;
 
@@ -85,6 +85,7 @@ async function sendCoachMessage() {
       focus: d.focus,
       exercises: d.exercises.map(e => ({
         name: e.name,
+        enName: e.enName || '',
         muscle: e.muscle,
         weight: e.sets[0]?.weight || 20,
         reps: e.sets[0]?.reps || 10,
@@ -93,16 +94,27 @@ async function sendCoachMessage() {
       }))
     }));
 
-    const parsed = await callAI([
+    const recentHistory = state.workoutHistory.slice(0, 5);
+
+    // Берём последние 12 сообщений из state.coachChat, чтобы ИИ помнил контекст разговора
+    const dialogHistory = state.coachChat.slice(-12).map(m => ({
+      role: m.role === 'user' ? 'user' : 'assistant',
+      content: m.text
+    }));
+
+    const messagesPayload = [
       {
         role: 'system',
-        content: 'Ты персональный фитнес-тренер SETLAB. Отвечай ТОЛЬКО валидным JSON без markdown: {"reply":"твой понятный ответ пользователю на русском","updateDays":null}. Если пользователь просит изменить, заменить, добавить или убрать упражнения/нагрузку в текущем плане, верни в "updateDays" обновлённый массив всех дней текущей недели в формате [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Упражнение","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе оставь "updateDays":null.'
+        content: `Ты персональный фитнес-тренер SETLAB. Помни весь ход диалога с учеником. Отвечай ТОЛЬКО валидным JSON без markdown: {"reply":"твой ответ на русском","updateDays":null}. Если ученик просит изменить, заменить, добавить или убрать упражнения/нагрузку в текущем плане, верни в "updateDays" обновлённый массив всех дней текущей недели в формате [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название на русском","enName":"Exact English Exercise Name","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе оставь "updateDays":null.
+Актуальный профиль ученика: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
+Активный план: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
+Текущие дни недели: ${JSON.stringify(compactDays)}.
+Последние завершённые тренировки: ${JSON.stringify(recentHistory)}.`
       },
-      {
-        role: 'user',
-        content: `Профиль: пол ${state.profile.gender}, вес ${state.profile.weight} кг, травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}. Активный план "${plan.title}", неделя ${state.activeWeek + 1}. Текущие дни: ${JSON.stringify(compactDays)}. Сообщение ученика: ${userText}`
-      }
-    ], 0.5);
+      ...dialogHistory
+    ];
+
+    const parsed = await callAI(messagesPayload, 0.5);
 
     const replyText = String(parsed?.reply || 'Готово, учёл твои пожелания.');
     const hasDaysUpdate = Array.isArray(parsed?.updateDays) && parsed.updateDays.length > 0;
@@ -152,6 +164,7 @@ function applyCoachPlanPatch() {
       return {
         id: `patch_${Date.now()}_${dIdx}_${exIdx}`,
         name: String(ex.name || 'Упражнение'),
+        enName: String(ex.enName || ''),
         muscle: String(ex.muscle || 'Мышцы'),
         feedback: null,
         lastResult: `Правка тренера: ${w} кг × ${r}`,

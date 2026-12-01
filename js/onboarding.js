@@ -662,7 +662,7 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 15. Итоговая сводка сгенерированного плана с миниатюрами (гибрид StayActive + SETLAB)
+  // 15. Итоговая сводка сгенерированного плана с миниатюрами
   if (step === 'result_preview' && generatedPreviewPlan) {
     const week1 = generatedPreviewPlan.weeks[0];
     const selectedDay = week1.days[previewDayIdx] || week1.days[0];
@@ -671,7 +671,6 @@ function renderObStep(step, animate = true) {
     box.innerHTML = `
       <div class="space-y-3">
         <div class="rounded-2xl overflow-hidden border border-emerald-500/40 bg-zinc-950">
-          <!-- Градиентная шапка программы -->
           <div class="bg-gradient-to-r from-emerald-600 to-teal-600 p-3.5 text-zinc-950">
             <div class="text-[10px] font-black uppercase tracking-wider opacity-80">
               ${generatedPreviewPlan.weeksCount > 1 ? `${generatedPreviewPlan.weeksCount} НЕДЕЛИ · ПРОГРЕССИЯ` : 'ТРЕНИРОВКА НА СЕГОДНЯ'}
@@ -684,7 +683,6 @@ function renderObStep(step, animate = true) {
             </div>
           </div>
 
-          <!-- Вкладки дней сплита -->
           <div class="p-3 space-y-2.5">
             <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
               ${week1.days.map((d, idx) => `
@@ -700,10 +698,9 @@ function renderObStep(step, animate = true) {
               <span>${selectedDay.exercises.length} упр.</span>
             </div>
 
-            <!-- Превью упражнений с фото -->
             <div class="space-y-2 max-h-48 overflow-y-auto no-scrollbar">
               ${selectedDay.exercises.map(ex => {
-                const vis = getExerciseVisual(ex.name);
+                const vis = getExerciseVisual(ex.name, ex.enName);
                 const setsCount = ex.sets.length;
                 const reps = ex.sets[0]?.reps || 10;
                 const weight = ex.sets[0]?.weight || 20;
@@ -889,6 +886,7 @@ function createBlankCustomWorkout() {
         exercises: [{
           id: `ex_${Date.now()}`,
           name: 'Жим гантелей лёжа',
+          enName: 'Dumbbell Bench Press',
           muscle: 'Грудь',
           feedback: null,
           lastResult: 'Свободная запись',
@@ -940,7 +938,7 @@ async function runPlanGeneration() {
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты профессиональный персональный тренер. Отвечай ТОЛЬКО валидным JSON без markdown-пояснений: {"planTitle":"Короткое название плана","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","muscle":"Мышечная группа","weight":25,"reps":10,"setsCount":3}]}]}'
+        content: 'Ты профессиональный персональный тренер. Отвечай ТОЛЬКО валидным JSON без markdown-пояснений: {"planTitle":"Короткое название плана","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","muscle":"Мышечная группа","weight":25,"reps":10,"setsCount":3}]}]}'
       },
       { role: 'user', content: promptUser }
     ], 0.5);
@@ -968,6 +966,7 @@ async function runPlanGeneration() {
             return {
               id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
               name: String(ex.name || 'Упражнение'),
+              enName: String(ex.enName || ''),
               muscle: String(ex.muscle || 'Мышцы'),
               feedback: null,
               lastResult: isToday ? `Цель: ${progWeight} кг × ${progReps}` : `Нед ${weekNum} · План: ${progWeight} кг × ${progReps}`,

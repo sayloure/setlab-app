@@ -1,114 +1,186 @@
-// База визуалов и подсказок техники для упражнений SETLAB
+// Полнотекстовый поиск упражнений по официальному каталогу free-exercise-db (~873 упражнения)
+const EX_CATALOG_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
 const EX_IMG_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises';
 
-const EXERCISE_VISUAL_MAP = [
-  {
-    keys: ['грудном тренажере', 'жим в тренажере', 'chest press'],
-    slug: 'Leverage_Chest_Press',
-    tip: 'Сведи лопатки и прижми их к спинке, локти держи чуть ниже линии плеч, не выпрямляй руки до щелчка в суставе.'
-  },
-  {
-    keys: ['жим гантелей на наклонной', 'наклонный жим'],
-    slug: 'Incline_Dumbbell_Press',
-    tip: 'Угол скамьи 30°. Опускай гантели подконтрольно к верхней части груди, на выдохе выжимай вверх без соударения гантелей.'
-  },
-  {
-    keys: ['жим гантелей лежа', 'жим гантелей лёжа', 'жим штанги'],
-    slug: 'Dumbbell_Bench_Press',
-    tip: 'Упрись стопами в пол, сохраняй естественный прогиб в пояснице и опускай снаряды к середине груди.'
-  },
-  {
-    keys: ['кроссовер', 'сведение рук'],
-    slug: 'Cable_Crossover',
-    tip: 'Слегка наклони корпус вперёд, зафиксируй мягкий угол в локтях и своди рукояти за счёт грудных мышц.'
-  },
-  {
-    keys: ['отжимания на брусьях', 'брусья'],
-    slug: 'Dips_-_Chest_Version',
-    tip: 'Наклони корпус немного вперёд для акцента на грудь или держи вертикально для трицепса, опускайся до угла 90° в локтях.'
-  },
-  {
-    keys: ['верхнего блока', 'вертикальная тяга', 'lat pulldown'],
-    slug: 'Wide-Grip_Lat_Pulldown',
-    tip: 'Сначала опусти плечи вниз, затем тяни рукоять к верхней части груди, сводя лопатки и не раскачиваясь корпусом.'
-  },
-  {
-    keys: ['нижнего блока', 'горизонтальная тяга', 'к поясу'],
-    slug: 'Seated_Cable_Rows',
-    tip: 'Держи спину прямой, тяни рукоять к низу живота, сводя лопатки в пиковой точке на 1 секунду.'
-  },
-  {
-    keys: ['тяга гантели', 'тяга в наклоне'],
-    slug: 'One-Arm_Dumbbell_Row',
-    tip: 'Спина параллельна полу, тяни гантель к тазу, а не к плечу, чтобы включить широчайшую мышцу.'
-  },
-  {
-    keys: ['подтягивания', 'гравитрон'],
-    slug: 'Pullups',
-    tip: 'Начинай движение с опускания лопаток, тянись грудью к перекладине без рывков ногами.'
-  },
-  {
-    keys: ['махи гантелями', 'отведения', 'среднюю дельту', 'дельт'],
-    slug: 'Side_Lateral_Raise',
-    tip: 'Поднимай гантели через стороны до параллели с полом, локти чуть выше кистей, не забрасывай вес трапециями.'
-  },
-  {
-    keys: ['жим гантелей сидя', 'армейский жим', 'жим на плечи'],
-    slug: 'Dumbbell_Shoulder_Press',
-    tip: 'Не прогибай поясницу, выжимай вес вверх по дуге, оставляя локти слегка впереди плоскости корпуса.'
-  },
-  {
-    keys: ['разгибание рук на верхнем блоке', 'трицепс', 'канат'],
-    slug: 'Triceps_Pushdown_-_Rope_Attachment',
-    tip: 'Прижми локти к корпусу и не двигай ими, в нижней точке разводи концы каната в стороны.'
-  },
-  {
-    keys: ['подъем на бицепс', 'бицепс', 'сгибание рук'],
-    slug: 'Dumbbell_Bicep_Curl',
-    tip: 'Локти зафиксированы вдоль корпуса, поднимай вес без раскачки спины и медленно опускай вниз.'
-  },
-  {
-    keys: ['жим ногами', 'leg press'],
-    slug: 'Leg_Press',
-    tip: 'Не отрывай поясницу и таз от сиденья в нижней точке, не выключай колени полностью наверху.'
-  },
-  {
-    keys: ['приседания', 'гоблет', 'squat'],
-    slug: 'Goblet_Squat',
-    tip: 'Колени направлены в сторону носков, спина ровная, опускайся до параллели бёдер с полом или чуть ниже.'
-  },
-  {
-    keys: ['разгибание ног', 'квадрицепс'],
-    slug: 'Leg_Extensions',
-    tip: 'Выровняй ось тренажёра с коленным суставом, делай паузу в верхней точке на 1 секунду.'
-  },
-  {
-    keys: ['сгибание ног', 'бицепс бедра'],
-    slug: 'Lying_Leg_Curls',
-    tip: 'Прижми таз к скамье, тяни валик к ягодицам плавно без рывка.'
-  },
-  {
-    keys: ['румынская тяга', 'тяга на прямых'],
-    slug: 'Romanian_Deadlift_With_Dumbbells',
-    tip: 'Отводи таз назад с прямой спиной и слегка согнутыми коленями до натяжения задней поверхности бедра.'
-  },
-  {
-    keys: ['скручивания', 'пресс', 'планка'],
-    slug: 'Ab_Crunch_Machine',
-    tip: 'Скручивай именно грудной отдел к тазу на выдохе, не тяни вес руками.'
-  }
-];
+let catalogCache = JSON.parse(localStorage.getItem('setlab_ex_catalog_v1') || 'null');
+let catalogLoadingPromise = null;
 
-function getExerciseVisual(exerciseName) {
-  const lower = String(exerciseName || '').toLowerCase();
-  const found = EXERCISE_VISUAL_MAP.find(item => item.keys.some(k => lower.includes(k)));
-  const slug = found ? found.slug : 'Dumbbell_Bench_Press';
+// Словарь перевода частых русских терминов в английские ключевые слова базы
+const RU_TO_EN_TOKENS = {
+  'жим': ['press'],
+  'грудном': ['chest', 'machine'],
+  'груди': ['chest', 'bench'],
+  'лежа': ['bench', 'lying'],
+  'лёжа': ['bench', 'lying'],
+  'наклонной': ['incline'],
+  'скамье': ['bench'],
+  'отжимания': ['push-up', 'pushup', 'dips'],
+  'от': ['incline'],
+  'брусьях': ['dips'],
+  'кроссовер': ['crossover', 'cable'],
+  'сведение': ['fly', 'crossover'],
+  'разводка': ['fly'],
+  'тяга': ['row', 'pulldown', 'deadlift'],
+  'верхнего': ['pulldown', 'lat'],
+  'блока': ['cable', 'pulldown', 'row'],
+  'нижнего': ['seated', 'cable', 'row'],
+  'поясу': ['seated', 'row'],
+  'наклоне': ['bent', 'over', 'row'],
+  'подтягивания': ['pull-up', 'pullup', 'chin-up'],
+  'гравитрон': ['assisted', 'pull-up'],
+  'румынская': ['romanian', 'deadlift'],
+  'становая': ['deadlift'],
+  'гиперэкстензия': ['hyperextension', 'back', 'extension'],
+  'махи': ['lateral', 'raise'],
+  'стороны': ['side', 'lateral', 'raise'],
+  'дельту': ['deltoid', 'raise', 'rear'],
+  'заднюю': ['rear', 'reverse', 'fly'],
+  'армейский': ['overhead', 'shoulder', 'press'],
+  'плечи': ['shoulder', 'press'],
+  'разгибание': ['extension', 'pushdown'],
+  'трицепс': ['triceps', 'pushdown'],
+  'канат': ['rope', 'pushdown'],
+  'французский': ['skullcrusher', 'lying', 'triceps'],
+  'бицепс': ['bicep', 'curl'],
+  'подъем': ['curl', 'raise'],
+  'подъём': ['curl', 'raise'],
+  'молотки': ['hammer', 'curl'],
+  'приседания': ['squat'],
+  'гоблет': ['goblet', 'squat'],
+  'выпады': ['lunge'],
+  'ногами': ['leg', 'press'],
+  'сгибание': ['leg', 'curl'],
+  'разгибания': ['leg', 'extension'],
+  'икры': ['calf', 'raise'],
+  'ягодичный': ['glute', 'bridge', 'hip', 'thrust'],
+  'мостик': ['glute', 'bridge', 'hip', 'thrust'],
+  'планка': ['plank'],
+  'скручивания': ['crunch'],
+  'пресс': ['crunch', 'abs'],
+  'прыжки': ['jump', 'box'],
+  'гантелями': ['dumbbell'],
+  'гантелей': ['dumbbell'],
+  'гантелью': ['dumbbell'],
+  'штангой': ['barbell'],
+  'штанги': ['barbell'],
+  'тренажере': ['machine', 'leverage']
+};
+
+async function ensureExerciseCatalog() {
+  if (Array.isArray(catalogCache) && catalogCache.length > 0) {
+    return catalogCache;
+  }
+  if (catalogLoadingPromise) return catalogLoadingPromise;
+
+  catalogLoadingPromise = fetch(EX_CATALOG_URL)
+    .then(res => res.json())
+    .then(list => {
+      if (Array.isArray(list) && list.length > 0) {
+        // Сохраняем только компактные поля, чтобы не забивать localStorage
+        catalogCache = list.map(item => ({
+          name: item.name,
+          lower: item.name.toLowerCase(),
+          img0: item.images?.[0] || '',
+          img1: item.images?.[1] || item.images?.[0] || ''
+        }));
+        try {
+          localStorage.setItem('setlab_ex_catalog_v1', JSON.stringify(catalogCache));
+        } catch (e) {
+          // Если квота localStorage переполнена — держим в памяти текущей сессии
+        }
+        if (typeof renderExercises === 'function') renderExercises();
+      }
+      return catalogCache || [];
+    })
+    .catch(() => [])
+    .finally(() => {
+      catalogLoadingPromise = null;
+    });
+
+  return catalogLoadingPromise;
+}
+
+// Запускаем фоновую загрузку каталога при старте приложения
+ensureExerciseCatalog();
+
+function tokenizeQuery(ruName, enName) {
+  const tokens = new Set();
+  if (enName) {
+    String(enName)
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, ' ')
+      .split(/[\s-]+/)
+      .filter(w => w.length > 2)
+      .forEach(w => tokens.add(w));
+  }
+
+  const ruWords = String(ruName || '')
+    .toLowerCase()
+    .replace(/[^а-яёa-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/);
+
+  ruWords.forEach(w => {
+    if (RU_TO_EN_TOKENS[w]) {
+      RU_TO_EN_TOKENS[w].forEach(enW => tokens.add(enW));
+    } else if (/^[a-z]{3,}$/.test(w)) {
+      tokens.add(w);
+    }
+  });
+
+  return Array.from(tokens);
+}
+
+function getExerciseVisual(exerciseName, enName = '') {
+  const videoSearchUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(exerciseName + ' техника выполнения коротко')}`;
+  const tip = 'Выполняй движение подконтрольно в полной амплитуде, без рывков и с фиксацией в пиковой точке.';
+
+  if (!Array.isArray(catalogCache) || catalogCache.length === 0) {
+    ensureExerciseCatalog();
+    return {
+      img1: `${EX_IMG_BASE}/Dumbbell_Bench_Press/0.jpg`,
+      img2: `${EX_IMG_BASE}/Dumbbell_Bench_Press/1.jpg`,
+      tip,
+      videoSearchUrl
+    };
+  }
+
+  // 1. Если есть точное совпадение по enName
+  if (enName) {
+    const exact = catalogCache.find(item => item.lower === enName.toLowerCase().trim());
+    if (exact && exact.img0) {
+      return {
+        img1: `${EX_IMG_BASE}/${exact.img0}`,
+        img2: `${EX_IMG_BASE}/${exact.img1}`,
+        tip,
+        videoSearchUrl
+      };
+    }
+  }
+
+  // 2. Скоринг по совпадению ключевых слов
+  const tokens = tokenizeQuery(exerciseName, enName);
+  let bestItem = null;
+  let bestScore = 0;
+
+  for (const item of catalogCache) {
+    if (!item.img0) continue;
+    let score = 0;
+    for (const t of tokens) {
+      if (item.lower.includes(t)) {
+        score += t.length >= 5 ? 3 : 2;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestItem = item;
+    }
+  }
+
+  const chosen = bestItem || catalogCache[0];
   return {
-    img1: `${EX_IMG_BASE}/${slug}/0.jpg`,
-    img2: `${EX_IMG_BASE}/${slug}/1.jpg`,
-    tip: found
-      ? found.tip
-      : 'Выполняй движение подконтрольно в полной амплитуде, без рывков и с фиксацией в пиковой точке.',
-    videoSearchUrl: `https://www.youtube.com/results?search_query=${encodeURIComponent(exerciseName + ' техника выполнения коротко')}`
+    img1: `${EX_IMG_BASE}/${chosen.img0}`,
+    img2: `${EX_IMG_BASE}/${chosen.img1}`,
+    tip,
+    videoSearchUrl
   };
 }
