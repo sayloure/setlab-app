@@ -408,7 +408,7 @@ function searchCombinedExerciseCatalog(category, rawQuery) {
         if (item.lower.includes(query) || item.muscle.toLowerCase().includes(query)) return true;
         return translatedTokens.some(t => item.lower.includes(t));
       })
-      .slice(0, query ? 60 : 40) // Показываем до 60 результатов при поиске и до 40 при обзоре категории
+      .slice(0, query ? 300 : 150) // Показываем до 300 результатов при поиске и до 150 при обзоре категории
       .map(item => {
         const exType = detectExerciseType(item.name, item.rawCat === 'cardio' ? 'cardio' : '');
         const isBw = item.equipment === 'body only' || exType === 'bodyweight';
