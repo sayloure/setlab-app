@@ -90,7 +90,6 @@ function calcLiveCalories(dayObj, elapsedSec) {
     });
   });
 
-  // Расчёт по реальному времени тренировки (MET ~ 5.2 для силовой/активной сессии) + бонус за кардио
   const hours = Math.max(elapsedSec / 3600, 0);
   const timeKcal = 5.2 * bodyWeight * hours;
   const setsBonusKcal = doneSets * (bodyWeight * 0.035);
@@ -144,7 +143,7 @@ function renderSessionTrackerBar() {
 
   if (!hasStarted) {
     bar.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
+      <div class="bg-[#13161c] border border-zinc-800/90 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-md">
         <div class="text-[11px] text-zinc-400">Готов начать подход? Запусти таймер сессии</div>
         <button onclick="startWorkoutSession()" class="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black transition">
           ▶ Начать тренировку
@@ -155,11 +154,14 @@ function renderSessionTrackerBar() {
   }
 
   bar.innerHTML = `
-    <div class="flex items-center justify-between gap-2 bg-zinc-950/90 border border-zinc-800 rounded-xl px-3 py-2">
+    <div class="flex items-center justify-between gap-2 bg-[#13161c] border ${st.isRunning ? 'border-emerald-500/40' : 'border-zinc-800'} rounded-2xl px-3.5 py-2 shadow-lg">
       <div class="flex items-center gap-3">
-        <div>
-          <div class="text-[10px] uppercase tracking-wider text-zinc-500">Время</div>
-          <div id="live-session-time" class="text-sm font-mono font-bold text-white">${formatDurationHms(sec)}</div>
+        <div class="flex items-center gap-1.5">
+          <span class="w-2 h-2 rounded-full ${st.isRunning ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'}"></span>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-zinc-500">Время</div>
+            <div id="live-session-time" class="text-sm font-mono font-bold text-white">${formatDurationHms(sec)}</div>
+          </div>
         </div>
         <div class="h-6 w-px bg-zinc-800"></div>
         <div>
@@ -169,11 +171,11 @@ function renderSessionTrackerBar() {
       </div>
       <div class="flex items-center gap-1.5">
         ${st.isRunning ? `
-          <button onclick="pauseWorkoutSession()" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 text-zinc-200 text-[11px] font-bold">
+          <button onclick="pauseWorkoutSession()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold">
             ⏸ Пауза
           </button>
         ` : `
-          <button onclick="startWorkoutSession()" class="px-2.5 py-1.5 rounded-lg bg-emerald-500 text-zinc-950 text-[11px] font-bold">
+          <button onclick="startWorkoutSession()" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
             ▶ Далее
           </button>
         `}
@@ -804,7 +806,9 @@ function closeImageZoom() {
   document.getElementById('image-zoom-modal').classList.add('hidden');
 }
 
-// ================= УПРАЖНЕНИЯ, ПОДХОДЫ, УМНАЯ ЗАМЕНА И ОЦЕНКА КАЖДОГО СЕТА =================
+// ================= УПРАЖНЕНИЯ, ПОДХОДЫ, УМНАЯ ЗАМЕНА И ВОЗВРАТ ИСХОДНОГО =================
+const swappingExerciseIds = new Set();
+
 function setSetRpe(exIdx, sIdx, level) {
   const dayObj = getCurrentDayObj();
   if (dayObj?.completed || dayObj?.skipped) return;
@@ -821,13 +825,17 @@ async function swapExercise(exIdx) {
   if (dayObj?.completed || dayObj?.skipped) return;
   const exercises = getCurrentExercises();
   const ex = exercises[exIdx];
-  if (!ex) return;
+  if (!ex || swappingExerciseIds.has(ex.id)) return;
+
+  swappingExerciseIds.add(ex.id);
+  renderExercises();
+  setStatus(`ИИ подбирает замену для «${ex.name}»...`);
+  haptic('light');
 
   const otherExercises = exercises
     .filter((_, idx) => idx !== exIdx)
     .map(e => `${e.name} (${e.muscle})`);
 
-  setStatus(`ИИ подбирает оптимальную замену под твою цель...`);
   try {
     const parsed = await callAI([
       {
@@ -842,6 +850,18 @@ async function swapExercise(exIdx) {
 
     if (!parsed?.name) throw new Error('Не удалось подобрать замену');
 
+    // Сохраняем исходное упражнение из плана перед первой заменой, чтобы можно было вернуть
+    if (!ex.originalExercise) {
+      ex.originalExercise = {
+        name: ex.name,
+        enName: ex.enName || '',
+        type: detectExerciseType(ex.name, ex.type),
+        muscle: ex.muscle,
+        lastResult: ex.lastResult,
+        sets: JSON.parse(JSON.stringify(ex.sets))
+      };
+    }
+
     const exType = detectExerciseType(parsed.name, parsed.type);
     const w = exType === 'weighted' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
     const r = Number(parsed.reps) || (exType === 'cardio' ? 15 : 10);
@@ -855,12 +875,36 @@ async function swapExercise(exIdx) {
     ex.sets = ex.sets.map(s => ({ ...s, weight: w, reps: r, done: false, rpe: 'good' }));
 
     saveState();
-    renderExercises();
     setStatus(`Заменено на: ${ex.name}`);
     haptic('medium');
   } catch (err) {
     setStatus(err.message, true);
+  } finally {
+    swappingExerciseIds.delete(ex.id);
+    renderExercises();
   }
+}
+
+function restoreOriginalExercise(exIdx) {
+  const dayObj = getCurrentDayObj();
+  if (dayObj?.completed || dayObj?.skipped) return;
+  const exercises = getCurrentExercises();
+  const ex = exercises[exIdx];
+  if (!ex || !ex.originalExercise || swappingExerciseIds.has(ex.id)) return;
+
+  const orig = ex.originalExercise;
+  ex.name = orig.name;
+  ex.enName = orig.enName;
+  ex.type = orig.type;
+  ex.muscle = orig.muscle;
+  ex.lastResult = orig.lastResult;
+  ex.sets = JSON.parse(JSON.stringify(orig.sets));
+  delete ex.originalExercise;
+
+  saveState();
+  renderExercises();
+  setStatus(`Возвращено упражнение из плана: ${ex.name}`);
+  haptic('light');
 }
 
 function removeExercise(exIdx) {
@@ -923,6 +967,8 @@ function renderExercises() {
     const exType = detectExerciseType(ex.name, ex.type);
     const vis = getExerciseVisual(ex.name, ex.enName, exType);
     const muscleText = sanitizeMuscleLabel(ex.muscle);
+    const isSwapping = swappingExerciseIds.has(ex.id);
+    const hasOriginal = Boolean(ex.originalExercise);
 
     let subtitleText = ex.lastResult || '';
     if ((exType === 'bodyweight' || exType === 'cardio' || exType === 'plank') && subtitleText.includes('кг')) {
@@ -935,7 +981,7 @@ function renderExercises() {
     }
 
     const card = document.createElement('div');
-    card.className = `bg-[#13161c] border border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-msg ${isLocked ? 'opacity-80' : ''}`;
+    card.className = `bg-[#13161c] border ${isSwapping ? 'border-emerald-500/50' : 'border-zinc-800/90'} rounded-2xl p-4 space-y-3 animate-msg ${isLocked ? 'opacity-80' : ''}`;
 
     const col1Label = exType === 'cardio' ? 'СЕГМ' : 'СЕТ';
     const col2Label = exType === 'cardio' ? 'РЕЖИМ' : exType === 'plank' ? 'ТИП' : exType === 'bodyweight' ? 'НАГРУЗКА' : 'ВЕС (КГ)';
@@ -950,7 +996,7 @@ function renderExercises() {
       } else if (exType === 'bodyweight') {
         middleInput = `<div class="w-full bg-zinc-950/60 border border-zinc-800/70 rounded-xl py-2 text-center text-[11px] font-semibold text-zinc-300">Свой вес</div>`;
       } else {
-        middleInput = `<input type="number" step="0.5" value="${s.weight}" ${isLocked ? 'disabled' : ''}
+        middleInput = `<input type="number" step="0.5" value="${s.weight}" ${isLocked || isSwapping ? 'disabled' : ''}
           onchange="updateSet(${exIdx}, ${sIdx}, 'weight', this.value)"
           class="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-2 text-center text-sm font-semibold text-white focus:border-emerald-500 outline-none disabled:opacity-60" />`;
       }
@@ -962,12 +1008,12 @@ function renderExercises() {
             <div class="col-span-2 text-xs font-bold text-zinc-400 text-center">#${sIdx + 1}</div>
             <div class="col-span-4">${middleInput}</div>
             <div class="col-span-4">
-              <input type="number" value="${s.reps}" ${isLocked ? 'disabled' : ''}
+              <input type="number" value="${s.reps}" ${isLocked || isSwapping ? 'disabled' : ''}
                 onchange="updateSet(${exIdx}, ${sIdx}, 'reps', this.value)"
                 class="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-2 text-center text-sm font-semibold text-white focus:border-emerald-500 outline-none disabled:opacity-60" />
             </div>
             <div class="col-span-2 flex justify-center">
-              <button onclick="toggleSet(${exIdx}, ${sIdx})" ${isLocked ? 'disabled' : ''}
+              <button onclick="toggleSet(${exIdx}, ${sIdx})" ${isLocked || isSwapping ? 'disabled' : ''}
                 class="w-9 h-9 rounded-xl flex items-center justify-center font-bold transition ${s.done ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'} disabled:cursor-default">
                 ✓
               </button>
@@ -976,15 +1022,15 @@ function renderExercises() {
 
           <div class="flex items-center justify-end gap-1 pr-0.5">
             <span class="text-[10px] text-zinc-500 mr-1">Ощущения:</span>
-            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'easy')" ${isLocked ? 'disabled' : ''}
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'easy')" ${isLocked || isSwapping ? 'disabled' : ''}
               class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'easy' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
               Легко
             </button>
-            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'good')" ${isLocked ? 'disabled' : ''}
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'good')" ${isLocked || isSwapping ? 'disabled' : ''}
               class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'good' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
               Норм
             </button>
-            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'hard')" ${isLocked ? 'disabled' : ''}
+            <button onclick="setSetRpe(${exIdx}, ${sIdx}, 'hard')" ${isLocked || isSwapping ? 'disabled' : ''}
               class="text-[10px] px-2 py-0.5 rounded-md border font-semibold transition ${rpe === 'hard' ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-zinc-950/70 border-zinc-800/80 text-zinc-500'}">
               Тяжело
             </button>
@@ -1004,17 +1050,28 @@ function renderExercises() {
           <div class="min-w-0">
             <span class="text-[11px] font-medium text-emerald-400">${muscleText}</span>
             <h2 class="text-sm font-bold text-white leading-snug truncate">${ex.name}</h2>
-            <div class="text-[11px] text-zinc-500 mt-0.5 truncate">${subtitleText}</div>
+            <div class="text-[11px] text-zinc-500 mt-0.5 truncate">${isSwapping ? 'ИИ подбирает оптимальный аналог...' : subtitleText}</div>
           </div>
         </div>
         ${!isLocked ? `
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="swapExercise(${exIdx})" class="text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">
-              Заменить ↻
-            </button>
-            <button onclick="removeExercise(${exIdx})" title="Удалить упражнение" class="w-7 h-7 rounded-xl bg-zinc-950 hover:bg-rose-950/60 border border-zinc-800 text-zinc-400 hover:text-rose-400 text-xs flex items-center justify-center">
-              🗑
-            </button>
+          <div class="flex flex-col items-end gap-1 shrink-0">
+            <div class="flex items-center gap-1.5">
+              <button onclick="swapExercise(${exIdx})" ${isSwapping ? 'disabled' : ''}
+                class="text-[11px] px-2.5 py-1.5 rounded-xl border transition flex items-center gap-1 font-medium ${isSwapping ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 cursor-wait' : 'bg-zinc-800 hover:bg-zinc-700 border-transparent text-zinc-200'}">
+                <span>${isSwapping ? 'Подбор' : 'Заменить'}</span>
+                <span class="inline-block ${isSwapping ? 'animate-spin' : ''}">↻</span>
+              </button>
+              <button onclick="removeExercise(${exIdx})" ${isSwapping ? 'disabled' : ''} title="Удалить упражнение"
+                class="w-7 h-7 rounded-xl bg-zinc-950 hover:bg-rose-950/60 border border-zinc-800 text-zinc-400 hover:text-rose-400 text-xs flex items-center justify-center disabled:opacity-40">
+                🗑
+              </button>
+            </div>
+            ${hasOriginal && !isSwapping ? `
+              <button onclick="restoreOriginalExercise(${exIdx})"
+                class="text-[10px] px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 font-semibold transition">
+                ↩ Вернуть из плана
+              </button>
+            ` : ''}
           </div>
         ` : ''}
       </div>
@@ -1026,14 +1083,15 @@ function renderExercises() {
         <div class="col-span-2">Готово</div>
       </div>
 
-      <div class="space-y-2.5">${setsHtml}</div>
+      <div class="space-y-2.5 ${isSwapping ? 'opacity-50 pointer-events-none' : ''}">${setsHtml}</div>
 
       ${!isLocked ? `
         <div class="pt-1.5 border-t border-zinc-800/70 flex items-center gap-1.5">
-          <button onclick="addSetToExercise(${exIdx})" class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white font-medium">
+          <button onclick="addSetToExercise(${exIdx})" ${isSwapping ? 'disabled' : ''}
+            class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:text-white font-medium disabled:opacity-40">
             + Сет
           </button>
-          <button onclick="removeSetFromExercise(${exIdx})" ${!canRemoveSet ? 'disabled' : ''}
+          <button onclick="removeSetFromExercise(${exIdx})" ${!canRemoveSet || isSwapping ? 'disabled' : ''}
             class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-rose-400 disabled:opacity-35 font-medium">
             − Сет
           </button>
@@ -1343,7 +1401,6 @@ async function completeWorkoutAndProgress(useAI) {
   const userNote = document.getElementById('finish-note-input')?.value.trim() || '';
   const dislikedList = Array.from(dislikedExercisesSet);
 
-  // Останавливаем таймер и фиксируем накопленные секунды
   currentDay.sessionTimer = {
     isRunning: false,
     startedAt: null,

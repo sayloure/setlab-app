@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=13" />
+  <link rel="stylesheet" href="css/styles.css?v=14" />
 </head>
 <body class="pb-28">
 
@@ -46,7 +46,7 @@
   </section>
 
   <!-- ВЕРХНЯЯ ПАНЕЛЬ ОСНОВНОГО ПРИЛОЖЕНИЯ -->
-  <header id="main-header" class="sticky top-0 z-20 bg-[#090a0d]/95 backdrop-blur border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
+  <header id="main-header" class="sticky top-0 z-30 bg-[#090a0d]/95 backdrop-blur border-b border-zinc-800 px-4 py-3 flex items-center justify-between">
     <div class="flex items-center gap-2">
       <div class="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center font-black text-zinc-950 text-sm">S</div>
       <span class="font-bold tracking-wider text-base">SETLAB</span>
@@ -62,10 +62,13 @@
   </header>
 
   <!-- ОСНОВНОЙ КОНТЕЙНЕР ВКЛАДОК -->
-  <main id="main-app" class="px-4 pt-4 max-w-md mx-auto">
+  <main id="main-app" class="px-4 pt-3 max-w-md mx-auto">
 
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
-    <section id="tab-workout" class="space-y-4">
+    <section id="tab-workout" class="space-y-3.5">
+      <!-- Закрепленная плавающая панель старта сессии и живого таймера времени + калорий -->
+      <div id="session-tracker-bar" class="sticky top-[53px] z-20 bg-[#090a0d]/95 backdrop-blur py-1.5 -mx-1 px-1"></div>
+
       <div id="morning-weight-banner" class="hidden bg-[#13161c] border border-emerald-500/30 rounded-2xl p-3 flex items-center justify-between gap-2 animate-msg">
         <div class="min-w-0">
           <div class="text-xs font-bold text-white">⚖️ Утренний замер веса</div>
@@ -98,9 +101,6 @@
 
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
         <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
-
-        <!-- Панель старта сессии и живого таймера времени + калорий -->
-        <div id="session-tracker-bar" class="pt-1 border-t border-zinc-800/80"></div>
 
         <div class="flex items-center justify-between gap-2 pt-0.5">
           <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px] truncate"></div>
@@ -456,11 +456,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=13"></script>
-  <script src="js/api.js?v=13"></script>
-  <script src="js/exercises-db.js?v=13"></script>
-  <script src="js/onboarding.js?v=13"></script>
-  <script src="js/coach.js?v=13"></script>
-  <script src="js/app.js?v=13"></script>
+  <script src="js/state.js?v=14"></script>
+  <script src="js/api.js?v=14"></script>
+  <script src="js/exercises-db.js?v=14"></script>
+  <script src="js/onboarding.js?v=14"></script>
+  <script src="js/coach.js?v=14"></script>
+  <script src="js/app.js?v=14"></script>
 </body>
 </html>
