@@ -1,8 +1,8 @@
-// Полнотекстовый поиск по каталогу free-exercise-db (~873 упражнения) + русская витрина
+// Полнотекстовый поиск по каталогу free-exercise-db (~876 упражнений) с полным переводом на русский
 const EX_CATALOG_URL = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/dist/exercises.json';
 const EX_IMG_BASE = 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises';
 
-let catalogCache = JSON.parse(localStorage.getItem('setlab_ex_catalog_v2') || 'null');
+let catalogCache = JSON.parse(localStorage.getItem('setlab_ex_catalog_v3') || 'null');
 let catalogLoadingPromise = null;
 
 // Базовая русская витрина популярных упражнений с готовыми рабочими весами
@@ -73,7 +73,7 @@ const STRUCTURED_EXERCISES = [
   { name: 'Сгибание рук на скамье Скотта', enName: 'Preacher Curl', category: 'Руки', muscle: 'Бицепс', type: 'weighted', weight: 20, reps: 10 },
   { name: 'Сгибание рук на нижнем блоке', enName: 'Cable Hammer Curls - Rope Attachment', category: 'Руки', muscle: 'Бицепс', type: 'weighted', weight: 20, reps: 12 },
 
-  // Пресс и Кардио (у каждого своя точная картинка!)
+  // Пресс и Кардио
   { name: 'Планка на локтях', enName: 'Plank', category: 'Пресс и Кардио', muscle: 'Пресс и кор', type: 'plank', weight: 0, reps: 45 },
   { name: 'Скручивания на полу', enName: 'Crunches', category: 'Пресс и Кардио', muscle: 'Пресс', type: 'bodyweight', weight: 0, reps: 20 },
   { name: 'Скручивания на верхнем блоке (молитва)', enName: 'Cable Crunch', category: 'Пресс и Кардио', muscle: 'Пресс', type: 'weighted', weight: 25, reps: 15 },
@@ -148,6 +148,102 @@ const CATEGORY_MAP_RU = {
   abdominals: 'Пресс и Кардио'
 };
 
+// Автопереводчик всех 876 названий из free-exercise-db на русский язык
+function translateExerciseNameToRu(enName) {
+  const s = String(enName || '').trim();
+  const lower = s.toLowerCase();
+
+  // 1. Определяем базовое движение
+  let action = '';
+  if (lower.includes('bench press')) action = 'Жим на скамье';
+  else if (lower.includes('chest press')) action = 'Жим от груди';
+  else if (lower.includes('shoulder press') || lower.includes('military press') || lower.includes('overhead press')) action = 'Жим на плечи';
+  else if (lower.includes('leg press')) action = 'Жим ногами';
+  else if (lower.includes('press')) action = 'Жим';
+  else if (lower.includes('pulldown')) action = 'Тяга верхнего блока';
+  else if (lower.includes('deadlift')) action = lower.includes('romanian') ? 'Румынская тяга' : lower.includes('stiff') ? 'Тяга на прямых ногах' : 'Становая тяга';
+  else if (lower.includes('row')) action = 'Тяга';
+  else if (lower.includes('squat')) action = lower.includes('front') ? 'Фронтальные приседания' : lower.includes('split') ? 'Сплит-приседания' : lower.includes('hack') ? 'Гакк-приседания' : 'Приседания';
+  else if (lower.includes('lunge')) action = 'Выпады';
+  else if (lower.includes('step-up') || lower.includes('step up')) action = 'Зашагивания на платформу';
+  else if (lower.includes('leg extension')) action = 'Разгибание ног';
+  else if (lower.includes('leg curl')) action = 'Сгибание ног';
+  else if (lower.includes('calf raise')) action = 'Подъём на носки';
+  else if (lower.includes('hip thrust')) action = 'Ягодичный мост';
+  else if (lower.includes('glute bridge') || lower.includes('bridge')) action = 'Ягодичный мостик';
+  else if (lower.includes('pushdown')) action = 'Разгибание рук на блоке';
+  else if (lower.includes('tricep extension') || lower.includes('triceps extension') || lower.includes('skullcrusher')) action = 'Разгибание на трицепс';
+  else if (lower.includes('kickback')) action = 'Отведение руки назад (трицепс)';
+  else if (lower.includes('hammer curl')) action = 'Сгибания «Молотки»';
+  else if (lower.includes('preacher curl')) action = 'Сгибание рук на скамье Скотта';
+  else if (lower.includes('concentration curl')) action = 'Концентрированное сгибание на бицепс';
+  else if (lower.includes('wrist curl')) action = 'Сгибание кистей (предплечья)';
+  else if (lower.includes('curl')) action = 'Сгибание рук на бицепс';
+  else if (lower.includes('lateral raise')) action = 'Махи в стороны (средняя дельта)';
+  else if (lower.includes('front raise')) action = 'Подъём рук перед собой';
+  else if (lower.includes('rear delt')) action = 'Отведения на заднюю дельту';
+  else if (lower.includes('raise')) action = 'Подъём';
+  else if (lower.includes('crossover')) action = 'Сведение рук в кроссовере';
+  else if (lower.includes('fly') || lower.includes('flyes')) action = lower.includes('reverse') ? 'Обратные разведения' : 'Разведение рук';
+  else if (lower.includes('push-up') || lower.includes('pushup')) action = 'Отжимания';
+  else if (lower.includes('pull-up') || lower.includes('pullup') || lower.includes('chin-up') || lower.includes('chinup')) action = 'Подтягивания';
+  else if (lower.includes('dip')) action = 'Отжимания на брусьях';
+  else if (lower.includes('pullover')) action = 'Пуловер';
+  else if (lower.includes('shrug')) action = 'Шраги (трапеции)';
+  else if (lower.includes('crunch')) action = 'Скручивания на пресс';
+  else if (lower.includes('sit-up') || lower.includes('situp')) action = 'Подъём корпуса на пресс';
+  else if (lower.includes('plank')) action = 'Планка';
+  else if (lower.includes('twist')) action = 'Скручивания корпуса';
+  else if (lower.includes('hyperextension') || lower.includes('back extension')) action = 'Гиперэкстензия';
+  else if (lower.includes('good morning')) action = 'Наклоны со штангой (Доброе утро)';
+  else if (lower.includes('clean')) action = 'Взятие на грудь';
+  else if (lower.includes('snatch')) action = 'Рывок';
+  else if (lower.includes('swing')) action = 'Махи гирей';
+  else if (lower.includes('thruster')) action = 'Трастеры (выбросы)';
+  else if (lower.includes('burpee')) action = 'Берпи';
+  else if (lower.includes('running') || lower.includes('jogging') || lower.includes('sprint')) action = 'Бег';
+  else if (lower.includes('walking')) action = 'Ходьба';
+  else if (lower.includes('bicycling') || lower.includes('cycling')) action = 'Велотренажёр';
+  else if (lower.includes('elliptical')) action = 'Эллиптический тренажёр';
+  else if (lower.includes('rowing')) action = 'Гребной тренажёр';
+  else if (lower.includes('rope jumping')) action = 'Прыжки на скакалке';
+  else if (lower.includes('stretch')) action = 'Растяжка';
+  else action = 'Упражнение';
+
+  // 2. Снаряд
+  const details = [];
+  if (lower.includes('barbell') || lower.includes('ez-bar') || lower.includes('ez bar')) details.push('со штангой');
+  else if (lower.includes('dumbbell')) details.push('с гантелями');
+  else if (lower.includes('kettlebell')) details.push('с гирей');
+  else if (lower.includes('cable')) details.push('в блоке');
+  else if (lower.includes('machine') || lower.includes('leverage') || lower.includes('smith')) details.push('в тренажёре');
+  else if (lower.includes('band')) details.push('с резинкой');
+  else if (lower.includes('bodyweight') || lower.includes('body only')) details.push('со своим весом');
+  else if (lower.includes('exercise ball') || lower.includes('stability ball')) details.push('на фитболе');
+  else if (lower.includes('medicine ball')) details.push('с медболом');
+
+  // 3. Положение и хват
+  if (lower.includes('incline')) details.push('на наклонной скамье');
+  else if (lower.includes('decline')) details.push('на скамье с уклоном вниз');
+
+  if (lower.includes('seated')) details.push('сидя');
+  else if (lower.includes('standing')) details.push('стоя');
+  else if (lower.includes('lying')) details.push('лёжа');
+  else if (lower.includes('bent-over') || lower.includes('bent over')) details.push('в наклоне');
+
+  if (lower.includes('one-arm') || lower.includes('one arm') || lower.includes('single-arm') || lower.includes('single arm')) details.push('одной рукой');
+  if (lower.includes('one-leg') || lower.includes('single-leg') || lower.includes('single leg')) details.push('на одной ноге');
+  if (lower.includes('alternating')) details.push('поочерёдно');
+  if (lower.includes('wide-grip') || lower.includes('wide grip')) details.push('широким хватом');
+  if (lower.includes('close-grip') || lower.includes('close grip')) details.push('узким хватом');
+  if (lower.includes('reverse-grip') || lower.includes('reverse grip') || lower.includes('underhand')) details.push('обратным хватом');
+  if (lower.includes('rope')) details.push('(канат)');
+  if (lower.includes('treadmill')) details.push('на дорожке');
+
+  const suffix = details.length > 0 ? ` ${details.join(' ')}` : '';
+  return `${action}${suffix}`.trim();
+}
+
 const RU_TO_EN_TOKENS = {
   'бег': ['running', 'treadmill'],
   'интервальный': ['running', 'treadmill'],
@@ -174,6 +270,7 @@ const RU_TO_EN_TOKENS = {
   'кроссовер': ['crossover', 'cable'],
   'сведение': ['fly', 'crossover'],
   'разводка': ['flyes', 'fly'],
+  'разведения': ['flyes', 'fly'],
   'тяга': ['row', 'pulldown', 'deadlift'],
   'верхнего': ['pulldown', 'lat'],
   'блока': ['cable', 'pulldown', 'row'],
@@ -186,7 +283,7 @@ const RU_TO_EN_TOKENS = {
   'румынская': ['romanian', 'deadlift'],
   'становая': ['deadlift'],
   'гиперэкстензия': ['hyperextension', 'back', 'extension'],
-  'махи': ['lateral', 'raise'],
+  'махи': ['lateral', 'raise', 'swing'],
   'стороны': ['side', 'lateral', 'raise'],
   'дельту': ['deltoid', 'raise', 'rear'],
   'заднюю': ['rear', 'reverse', 'fly'],
@@ -218,7 +315,9 @@ const RU_TO_EN_TOKENS = {
   'гантелью': ['dumbbell'],
   'штангой': ['barbell'],
   'штанги': ['barbell'],
-  'тренажере': ['machine', 'leverage']
+  'тренажере': ['machine', 'leverage'],
+  'тренажёре': ['machine', 'leverage'],
+  'растяжка': ['stretch']
 };
 
 function sanitizeMuscleLabel(muscle) {
@@ -300,7 +399,7 @@ function buildDetailedGuide(exerciseName, type) {
 }
 
 async function ensureExerciseCatalog() {
-  if (Array.isArray(catalogCache) && catalogCache.length > 0) {
+  if (Array.isArray(catalogCache) && catalogCache.length > 0 && catalogCache[0].ruName) {
     return catalogCache;
   }
   if (catalogLoadingPromise) return catalogLoadingPromise;
@@ -318,10 +417,13 @@ async function ensureExerciseCatalog() {
           const ruMuscle = rawCat === 'cardio'
             ? 'Кардио'
             : (MUSCLE_MAP_RU[primaryMuscle] || 'Мышцы');
+          const ruName = translateExerciseNameToRu(item.name);
 
           return {
             name: item.name,
             lower: item.name.toLowerCase(),
+            ruName,
+            ruLower: ruName.toLowerCase(),
             category: ruCategory,
             muscle: ruMuscle,
             equipment: String(item.equipment || '').toLowerCase(),
@@ -331,7 +433,7 @@ async function ensureExerciseCatalog() {
           };
         });
         try {
-          localStorage.setItem('setlab_ex_catalog_v2', JSON.stringify(catalogCache));
+          localStorage.setItem('setlab_ex_catalog_v3', JSON.stringify(catalogCache));
         } catch (e) {}
         if (typeof renderExercises === 'function') renderExercises();
         if (typeof renderExerciseCatalogModal === 'function') renderExerciseCatalogModal();
@@ -375,7 +477,7 @@ function tokenizeQuery(ruName, enName) {
   return Array.from(tokens);
 }
 
-// Объединённый поиск для модального окна "+ Упр." (русская база + все 873 упражнения free-exercise-db)
+// Объединённый поиск: всё на русском в заголовке, английский оригинал — дополнительным подзаголовком
 function searchCombinedExerciseCatalog(category, rawQuery) {
   const query = String(rawQuery || '').trim().toLowerCase();
   const translatedTokens = query ? tokenizeQuery(query, query) : [];
@@ -388,13 +490,12 @@ function searchCombinedExerciseCatalog(category, rawQuery) {
     return item.name.toLowerCase().includes(query) ||
       item.enName.toLowerCase().includes(query) ||
       item.muscle.toLowerCase().includes(query);
-  }).map((item, idx) => ({
+  }).map(item => ({
     ...item,
-    isPrimary: true,
-    origIdx: STRUCTURED_EXERCISES.indexOf(item)
+    isPrimary: true
   }));
 
-  // 2. Добавляем упражнения из полной базы 873 упражнений (исключая дубликаты по enName)
+  // 2. Добавляем все упражнения из полной базы 876 упражнений с русскими названиями
   const usedEnNames = new Set(primaryMatches.map(m => m.enName.toLowerCase()));
   let extraMatches = [];
 
@@ -405,15 +506,15 @@ function searchCombinedExerciseCatalog(category, rawQuery) {
         const matchCat = category === 'Все' || item.category === category;
         if (!matchCat) return false;
         if (!query) return true;
-        if (item.lower.includes(query) || item.muscle.toLowerCase().includes(query)) return true;
+        if (item.ruLower.includes(query) || item.lower.includes(query) || item.muscle.toLowerCase().includes(query)) return true;
         return translatedTokens.some(t => item.lower.includes(t));
       })
-      .slice(0, query ? 300 : 150) // Показываем до 300 результатов при поиске и до 150 при обзоре категории
+      .slice(0, query ? 300 : 180)
       .map(item => {
         const exType = detectExerciseType(item.name, item.rawCat === 'cardio' ? 'cardio' : '');
         const isBw = item.equipment === 'body only' || exType === 'bodyweight';
         return {
-          name: item.name,
+          name: item.ruName || translateExerciseNameToRu(item.name),
           enName: item.name,
           category: item.category,
           muscle: item.muscle,
@@ -444,7 +545,6 @@ function getExerciseVisual(exerciseName, enName = '', explicitType = '') {
     };
   }
 
-  // 1. Точное совпадение по английскому названию (работает и для велотренажёра, и для эллипса, и для гребли)
   if (enName) {
     const exact = catalogCache.find(item => item.lower === enName.toLowerCase().trim());
     if (exact && exact.img0) {
@@ -457,7 +557,6 @@ function getExerciseVisual(exerciseName, enName = '', explicitType = '') {
     }
   }
 
-  // 2. Умный скоринг по токенам (без перехвата всех кардио-тренажёров в беговую дорожку)
   const tokens = tokenizeQuery(exerciseName, enName);
   let bestItem = null;
   let bestScore = 0;
