@@ -595,15 +595,7 @@ function renderExerciseCatalogModal() {
   const listBox = document.getElementById('ex-catalog-list');
   if (!listBox) return;
 
-  const totalBaseCount = Array.isArray(catalogCache) ? catalogCache.length : STRUCTURED_EXERCISES.length;
-  let html = `
-    <div class="text-[10px] text-zinc-500 px-1 flex items-center justify-between">
-      <span>Найдено: ${currentCatalogRenderedItems.length}</span>
-      <span>Всего в базе: ~${totalBaseCount} упр.</span>
-    </div>
-  `;
-
-  html += currentCatalogRenderedItems.map((item, renderIdx) => {
+  let html = currentCatalogRenderedItems.map((item, renderIdx) => {
     const vis = getExerciseVisual(item.name, item.enName, item.type);
     const meta = item.type === 'cardio'
       ? `${item.muscle} · ${item.reps} мин`
@@ -621,6 +613,7 @@ function renderExerciseCatalogModal() {
           <div class="min-w-0">
             <div class="text-xs font-bold text-white truncate">${item.name}</div>
             <div class="text-[10px] text-zinc-400 mt-0.5 truncate">${meta}</div>
+            ${item.enName ? `<div class="text-[9px] text-zinc-500 truncate">${item.enName}</div>` : ''}
           </div>
         </div>
         <span class="shrink-0 w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-400 font-bold text-sm flex items-center justify-center">+</span>
