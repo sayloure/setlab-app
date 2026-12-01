@@ -1,4 +1,4 @@
-// Интерактивный чат-онбординг и конструктор планов SETLAB (в стиле StayActive Vita)
+// Интерактивный чат-онбординг и конструктор планов SETLAB
 
 const GOAL_ITEMS = [
   { id: 'lose_fat', label: 'Похудеть', icon: '📉' },
@@ -30,10 +30,24 @@ const SPLIT_ITEMS = [
   { id: 'custom', title: 'Свой сплит', badge: 'Свободный', sub: 'Укажешь пожелания по дням в заметке' }
 ];
 
+const CARDIO_LABELS = {
+  ai_picks: 'подберёт ИИ',
+  finisher: 'в конце силовой',
+  own_days: 'отдельный день',
+  none: 'без кардио'
+};
+
+const WARMUP_LABELS = {
+  auto: 'добавить',
+  skip: 'пропустить'
+};
+
 let obHistory = [];
 let obCurrentStep = 'mode';
 let obDraft = JSON.parse(JSON.stringify(state.profile));
 let todayFocusInput = 'Всё тело, 45 минут';
+let generatedPreviewPlan = null;
+let previewDayIdx = 0;
 
 const STEP_FLOW_PLAN = [
   'mode', 'experience', 'fitness', 'goals', 'body', 'lifestyle',
@@ -48,6 +62,8 @@ function openOnboarding(canCancel = false, startStep = 'mode') {
   obDraft = JSON.parse(JSON.stringify(state.profile));
   obHistory = [];
   obCurrentStep = startStep;
+  generatedPreviewPlan = null;
+  previewDayIdx = 0;
 
   document.getElementById('onboarding-screen').classList.remove('hidden');
   document.getElementById('main-app').classList.add('hidden');
@@ -103,10 +119,10 @@ function addUserMsg(text) {
 
 function updateObProgress() {
   const flow = obDraft.mode === 'today' ? STEP_FLOW_TODAY : STEP_FLOW_PLAN;
-  const idx = Math.max(flow.indexOf(obCurrentStep), 0);
+  const idx = obCurrentStep === 'result_preview' ? flow.length - 1 : Math.max(flow.indexOf(obCurrentStep), 0);
   const pct = Math.min(Math.round(((idx + 1) / flow.length) * 100), 100);
   document.getElementById('ob-progress-line').style.width = `${pct}%`;
-  document.getElementById('ob-back-btn').classList.toggle('hidden', obHistory.length === 0);
+  document.getElementById('ob-back-btn').classList.toggle('hidden', obHistory.length === 0 || obCurrentStep === 'result_preview');
 
   const stageNames = {
     mode: 'Выбор формата',
@@ -123,7 +139,8 @@ function updateObProgress() {
     split: 'Структура сплита',
     finishing: 'Кардио и разминка',
     notes: 'Пожелания',
-    blueprint: 'Твой чертёж плана'
+    blueprint: 'Твой чертёж плана',
+    result_preview: 'Готовая программа'
   };
   document.getElementById('ob-stage-subtitle').textContent = stageNames[obCurrentStep] || 'Настройка';
 }
@@ -156,7 +173,6 @@ function renderObStep(step, animate = true) {
     box.classList.add('animate-sheet');
   }
 
-  // 1. Выбор режима старта
   if (step === 'mode') {
     box.innerHTML = `
       <div class="space-y-2.5">
@@ -194,7 +210,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // Быстрый фокус на сегодня
   if (step === 'today_focus') {
     const quickTags = ['Всё тело (Full Body)', 'Грудь и трицепс', 'Спина и бицепс', 'Ноги и плечи', 'Памп верха тела'];
     box.innerHTML = `
@@ -218,7 +233,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 2. Опыт
   if (step === 'experience') {
     box.innerHTML = `
       <div class="space-y-2.5">
@@ -237,7 +251,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 3. Текущая форма
   if (step === 'fitness') {
     box.innerHTML = `
       <div class="grid grid-cols-2 gap-2.5">
@@ -253,7 +266,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 4. Цели (до 3 штук)
   if (step === 'goals') {
     box.innerHTML = `
       <div class="space-y-3">
@@ -286,7 +298,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 5. Антропометрия
   if (step === 'body') {
     box.innerHTML = `
       <div class="space-y-3">
@@ -328,7 +339,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 6. Образ жизни: сон, шаги, стресс
   if (step === 'lifestyle') {
     const sleepOpts = ['<5ч', '5-6ч', '6-7ч', '7-8ч', '8+ч'];
     const stepOpts = [
@@ -390,7 +400,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 7. Травмы и ограничения
   if (step === 'injuries') {
     const injuryChips = ['Без ограничений', 'Беречь поясницу', 'Беречь колени', 'Дискомфорт в плечах'];
     box.innerHTML = `
@@ -413,7 +422,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 8. График дней недели
   if (step === 'schedule') {
     box.innerHTML = `
       <div class="space-y-3">
@@ -466,7 +474,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 9. Длительность тренировки
   if (step === 'duration') {
     const durOpts = [
       { id: '20-30', title: '20–30 мин', sub: 'Быстро и интенсивно (~4 упр.)' },
@@ -493,7 +500,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 10. Оборудование с быстрыми пресетами
   if (step === 'equipment') {
     box.innerHTML = `
       <div class="space-y-3">
@@ -528,7 +534,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 11. Выбор сплита (как на скрине StayActive)
   if (step === 'split') {
     box.innerHTML = `
       <div class="space-y-2">
@@ -547,7 +552,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 12. Кардио и разминка
   if (step === 'finishing') {
     const cardioOpts = [
       { id: 'ai_picks', label: 'Подберёт ИИ' },
@@ -591,7 +595,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 13. Исключения и заметка
   if (step === 'notes') {
     box.innerHTML = `
       <div class="space-y-3">
@@ -613,7 +616,6 @@ function renderObStep(step, animate = true) {
     return;
   }
 
-  // 14. Финальный чертёж (Blueprint) перед генерацией
   if (step === 'blueprint') {
     const goalNames = obDraft.goals.map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id).join(', ');
     const splitName = SPLIT_ITEMS.find(s => s.id === obDraft.splitStyle)?.title || 'Авто';
@@ -657,10 +659,86 @@ function renderObStep(step, animate = true) {
         </button>
       </div>
     `;
+    return;
+  }
+
+  // 15. Итоговая сводка сгенерированного плана с миниатюрами (гибрид StayActive + SETLAB)
+  if (step === 'result_preview' && generatedPreviewPlan) {
+    const week1 = generatedPreviewPlan.weeks[0];
+    const selectedDay = week1.days[previewDayIdx] || week1.days[0];
+    const mainGoal = GOAL_ITEMS.find(g => g.id === obDraft.goals[0])?.label || 'Цель';
+
+    box.innerHTML = `
+      <div class="space-y-3">
+        <div class="rounded-2xl overflow-hidden border border-emerald-500/40 bg-zinc-950">
+          <!-- Градиентная шапка программы -->
+          <div class="bg-gradient-to-r from-emerald-600 to-teal-600 p-3.5 text-zinc-950">
+            <div class="text-[10px] font-black uppercase tracking-wider opacity-80">
+              ${generatedPreviewPlan.weeksCount > 1 ? `${generatedPreviewPlan.weeksCount} НЕДЕЛИ · ПРОГРЕССИЯ` : 'ТРЕНИРОВКА НА СЕГОДНЯ'}
+            </div>
+            <div class="text-base font-black leading-tight mt-0.5">${generatedPreviewPlan.title}</div>
+            <div class="flex flex-wrap gap-1.5 mt-2">
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950/20 font-bold">${week1.days.length} дн/нед</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950/20 font-bold">${obDraft.duration} мин</span>
+              <span class="text-[10px] px-2 py-0.5 rounded-full bg-zinc-950/20 font-bold">${mainGoal}</span>
+            </div>
+          </div>
+
+          <!-- Вкладки дней сплита -->
+          <div class="p-3 space-y-2.5">
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar">
+              ${week1.days.map((d, idx) => `
+                <button onclick="previewDayIdx=${idx}; renderObStep('result_preview', false)"
+                  class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${idx === previewDayIdx ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}">
+                  ${d.dayName} · ${d.focus}
+                </button>
+              `).join('')}
+            </div>
+
+            <div class="flex items-center justify-between text-[11px] text-zinc-400 px-0.5">
+              <span>День ${previewDayIdx + 1} · ${selectedDay.focus}</span>
+              <span>${selectedDay.exercises.length} упр.</span>
+            </div>
+
+            <!-- Превью упражнений с фото -->
+            <div class="space-y-2 max-h-48 overflow-y-auto no-scrollbar">
+              ${selectedDay.exercises.map(ex => {
+                const vis = getExerciseVisual(ex.name);
+                const setsCount = ex.sets.length;
+                const reps = ex.sets[0]?.reps || 10;
+                const weight = ex.sets[0]?.weight || 20;
+                return `
+                  <div class="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-lg object-cover bg-zinc-800 shrink-0" />
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-white truncate">${ex.name}</div>
+                        <div class="text-[10px] text-zinc-400">Отдых ${state.defaultRest}с · ${weight} кг</div>
+                      </div>
+                    </div>
+                    <span class="shrink-0 text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
+                      ${setsCount} × ${reps}
+                    </span>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="finishOnboardingPreview('settings')" class="py-3 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-bold text-zinc-200">
+            Все планы
+          </button>
+          <button onclick="finishOnboardingPreview('workout')" class="py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+            Начать День 1 →
+          </button>
+        </div>
+      </div>
+    `;
   }
 }
 
-// Обработчики шагов онбординга
 function selectObMode(mode) {
   obDraft.mode = mode;
   if (mode === 'today') {
@@ -785,7 +863,9 @@ function pickSplit(id, title) {
 }
 
 function submitFinishing() {
-  goToStep('notes', `Кардио: ${obDraft.cardio}, разминка: ${obDraft.warmups}`, 'Есть упражнения, которые точно не хочешь делать, или особые пожелания?');
+  const cardioRu = CARDIO_LABELS[obDraft.cardio] || obDraft.cardio;
+  const warmupRu = WARMUP_LABELS[obDraft.warmups] || obDraft.warmups;
+  goToStep('notes', `Кардио: ${cardioRu}, разминка: ${warmupRu}`, 'Есть упражнения, которые точно не хочешь делать, или особые пожелания?');
 }
 
 function submitNotes() {
@@ -810,6 +890,7 @@ function createBlankCustomWorkout() {
           id: `ex_${Date.now()}`,
           name: 'Жим гантелей лёжа',
           muscle: 'Грудь',
+          feedback: null,
           lastResult: 'Свободная запись',
           sets: [{ weight: 20, reps: 10, done: false }]
         }]
@@ -826,6 +907,13 @@ function createBlankCustomWorkout() {
   closeOnboarding();
   renderAll();
   haptic('success');
+}
+
+function finishOnboardingPreview(targetTab) {
+  closeOnboarding();
+  renderAll();
+  switchTab(targetTab);
+  haptic('medium');
 }
 
 async function runPlanGeneration() {
@@ -873,7 +961,6 @@ async function runPlanGeneration() {
             const baseW = Number(ex.weight) || 20;
             const baseR = Number(ex.reps) || 10;
             const baseSets = Math.min(Math.max(Number(ex.setsCount) || 3, 2), 5);
-            // Прогрессия по неделям: рост веса/повторений и +1 подход на 3-й неделе для ключевых упражнений
             const progWeight = weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2;
             const progReps = weekNum === 4 ? baseR : baseR + (weekNum - 1);
             const progSets = (weekNum === 3 && exIdx < 2) ? Math.min(baseSets + 1, 5) : baseSets;
@@ -882,6 +969,7 @@ async function runPlanGeneration() {
               id: `p_${Date.now()}_w${weekNum}_d${dIdx}_${exIdx}`,
               name: String(ex.name || 'Упражнение'),
               muscle: String(ex.muscle || 'Мышцы'),
+              feedback: null,
               lastResult: isToday ? `Цель: ${progWeight} кг × ${progReps}` : `Нед ${weekNum} · План: ${progWeight} кг × ${progReps}`,
               sets: Array.from({ length: progSets }, () => ({
                 weight: progWeight,
@@ -916,10 +1004,11 @@ async function runPlanGeneration() {
     state.activeWeek = 0;
     state.activeDay = 0;
     state.onboarded = true;
-
     saveState();
-    closeOnboarding();
-    renderAll();
+
+    generatedPreviewPlan = newPlan;
+    previewDayIdx = 0;
+    goToStep('result_preview', null, 'Готово! Вот твоя программа — нажимай на дни недели, чтобы посмотреть упражнения.');
     haptic('success');
   } catch (err) {
     statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[16px]';

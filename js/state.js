@@ -18,14 +18,13 @@ const EQUIPMENT_PRESETS = {
 };
 
 const ALL_EQUIPMENT_ITEMS = EQUIPMENT_PRESETS.full_gym.items;
-
 const WEEK_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
 const DEFAULT_PROFILE = {
-  mode: 'plan', // 'today' | 'plan' | 'custom'
-  experience: 'intermediate', // 'beginner' | 'intermediate' | 'advanced'
-  fitnessLevel: 'fairly_fit', // 'out_of_shape' | 'somewhat_active' | 'fairly_fit' | 'very_fit'
-  goals: ['build_muscle'], // до 3 целей, первая — главная
+  mode: 'plan',
+  experience: 'intermediate',
+  fitnessLevel: 'fairly_fit',
+  goals: ['build_muscle'],
   sleep: '7-8h',
   activity: '6k',
   stress: 'some',
@@ -40,9 +39,9 @@ const DEFAULT_PROFILE = {
   days: ['Пн', 'Ср', 'Пт'],
   duration: '45-60',
   equipment: [...ALL_EQUIPMENT_ITEMS],
-  splitStyle: 'auto', // 'auto' | 'ppl' | 'upper_lower' | 'full_body' | 'custom'
-  cardio: 'ai_picks', // 'ai_picks' | 'finisher' | 'own_days' | 'none'
-  warmups: 'auto', // 'auto' | 'skip'
+  splitStyle: 'auto',
+  cardio: 'ai_picks',
+  warmups: 'auto',
   excludedExercises: '',
   extraNote: ''
 };
@@ -65,6 +64,7 @@ function createStarterPlan() {
               id: `w${w}_d1_1`,
               name: 'Жим в грудном тренажере сидя',
               muscle: 'Грудь',
+              feedback: null, // 'easy' | 'good' | 'hard'
               lastResult: `Нед ${w} · План: ${55 + (w - 1) * 2.5} кг × 10`,
               sets: Array.from({ length: 3 }, () => ({ weight: 55 + (w - 1) * 2.5, reps: 10, done: false }))
             },
@@ -72,6 +72,7 @@ function createStarterPlan() {
               id: `w${w}_d1_2`,
               name: 'Тяга верхнего блока широким хватом',
               muscle: 'Спина',
+              feedback: null,
               lastResult: `Нед ${w} · План: ${50 + (w - 1) * 2.5} кг × 12`,
               sets: Array.from({ length: 3 }, () => ({ weight: 50 + (w - 1) * 2.5, reps: 12, done: false }))
             },
@@ -79,6 +80,7 @@ function createStarterPlan() {
               id: `w${w}_d1_3`,
               name: 'Махи гантелями в стороны стоя',
               muscle: 'Плечи',
+              feedback: null,
               lastResult: `Нед ${w} · План: 10 кг × ${13 + w}`,
               sets: Array.from({ length: 3 }, () => ({ weight: 10, reps: 13 + w, done: false }))
             }
@@ -92,6 +94,7 @@ function createStarterPlan() {
               id: `w${w}_d2_1`,
               name: 'Жим ногами в тренажере',
               muscle: 'Квадрицепс',
+              feedback: null,
               lastResult: `Нед ${w} · План: ${100 + (w - 1) * 5} кг × 12`,
               sets: Array.from({ length: 3 }, () => ({ weight: 100 + (w - 1) * 5, reps: 12, done: false }))
             },
@@ -99,6 +102,7 @@ function createStarterPlan() {
               id: `w${w}_d2_2`,
               name: 'Сгибание ног лежа в тренажере',
               muscle: 'Бицепс бедра',
+              feedback: null,
               lastResult: `Нед ${w} · План: ${35 + (w - 1) * 2.5} кг × 12`,
               sets: Array.from({ length: 3 }, () => ({ weight: 35 + (w - 1) * 2.5, reps: 12, done: false }))
             }
@@ -112,6 +116,7 @@ function createStarterPlan() {
               id: `w${w}_d3_1`,
               name: 'Тяга нижнего блока к поясу',
               muscle: 'Спина',
+              feedback: null,
               lastResult: `Нед ${w} · План: ${45 + (w - 1) * 2.5} кг × 12`,
               sets: Array.from({ length: 3 }, () => ({ weight: 45 + (w - 1) * 2.5, reps: 12, done: false }))
             },
@@ -119,6 +124,7 @@ function createStarterPlan() {
               id: `w${w}_d3_2`,
               name: 'Разгибание рук на верхнем блоке (канат)',
               muscle: 'Трицепс',
+              feedback: null,
               lastResult: `Нед ${w} · План: 25 кг × 12`,
               sets: Array.from({ length: 3 }, () => ({ weight: 25, reps: 12, done: false }))
             }
@@ -140,7 +146,9 @@ const state = {
   activeWeek: Number(localStorage.getItem('setlab_active_week')) || 0,
   activeDay: Number(localStorage.getItem('setlab_active_day')) || 0,
   defaultRest: Number(localStorage.getItem('setlab_rest')) || 90,
-  dailyGenerations: JSON.parse(localStorage.getItem('setlab_daily_gen')) || { date: '', count: 0 }
+  dailyGenerations: JSON.parse(localStorage.getItem('setlab_daily_gen')) || { date: '', count: 0 },
+  workoutHistory: JSON.parse(localStorage.getItem('setlab_history')) || [],
+  coachChat: JSON.parse(localStorage.getItem('setlab_coach_chat')) || []
 };
 
 function saveState() {
@@ -152,6 +160,8 @@ function saveState() {
   localStorage.setItem('setlab_active_day', String(state.activeDay));
   localStorage.setItem('setlab_rest', String(state.defaultRest));
   localStorage.setItem('setlab_daily_gen', JSON.stringify(state.dailyGenerations));
+  localStorage.setItem('setlab_history', JSON.stringify(state.workoutHistory));
+  localStorage.setItem('setlab_coach_chat', JSON.stringify(state.coachChat));
 }
 
 function getActivePlan() {

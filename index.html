@@ -6,13 +6,12 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=4" />
+  <link rel="stylesheet" href="css/styles.css?v=5" />
 </head>
 <body class="pb-28">
 
   <!-- ИНТЕРАКТИВНЫЙ ЧАТ-ОНБОРДИНГ И КОНСТРУКТОР ПЛАНА -->
   <section id="onboarding-screen" class="hidden fixed inset-0 z-40 bg-[#090a0d] flex flex-col">
-    <!-- Шапка коуча -->
     <div class="shrink-0 px-4 py-3 border-b border-zinc-800/80 bg-[#090a0d]/95 backdrop-blur flex items-center justify-between">
       <div class="flex items-center gap-2.5">
         <button id="ob-back-btn" onclick="obGoBack()" class="hidden w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-300 text-sm">
@@ -28,22 +27,18 @@
       </div>
 
       <div class="flex items-center gap-2">
-        <div id="ob-dots" class="flex items-center gap-1"></div>
         <button id="ob-close-btn" onclick="closeOnboarding()" class="hidden w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center text-zinc-400 text-xs">
           ✕
         </button>
       </div>
     </div>
 
-    <!-- Полоса прогресса -->
     <div class="w-full h-0.5 bg-zinc-900 shrink-0">
       <div id="ob-progress-line" class="h-full bg-emerald-500 transition-all duration-300" style="width: 10%"></div>
     </div>
 
-    <!-- Лента диалога с коучем -->
     <div id="ob-chat-feed" class="flex-1 overflow-y-auto px-4 pt-4 pb-6 space-y-3 no-scrollbar"></div>
 
-    <!-- Выезжающая нижняя панель выбора (Bottom Sheet) -->
     <div id="ob-sheet" class="shrink-0 bg-[#13161c] border-t border-zinc-800 rounded-t-3xl px-4 pt-3 pb-6 shadow-2xl max-h-[68vh] overflow-y-auto no-scrollbar">
       <div class="w-10 h-1 rounded-full bg-zinc-700 mx-auto mb-3"></div>
       <div id="ob-sheet-content" class="animate-sheet"></div>
@@ -68,6 +63,7 @@
 
   <!-- ОСНОВНОЙ КОНТЕЙНЕР ВКЛАДОК -->
   <main id="main-app" class="px-4 pt-4 max-w-md mx-auto">
+
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-4">
       <div class="bg-[#13161c] border border-zinc-800/90 rounded-2xl p-3.5 space-y-3">
@@ -86,20 +82,67 @@
           </div>
         </div>
 
-        <!-- Выбор недели (если план многонедельный) -->
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
-
-        <!-- Выбор дня -->
         <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
-
         <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px]"></div>
       </div>
 
       <!-- Список упражнений -->
       <div id="exercises-list" class="space-y-3"></div>
+
+      <!-- Кнопка завершения тренировки и автопрогрессии -->
+      <div id="finish-workout-box" class="pt-1">
+        <button onclick="openFinishModal()" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/30 transition">
+          🏁 Завершить тренировку и обновить прогрессию
+        </button>
+      </div>
     </section>
 
-    <!-- ВКЛАДКА 2: МОИ ПЛАНЫ И ПРОФИЛЬ -->
+    <!-- ВКЛАДКА 2: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ -->
+    <section id="tab-coach" class="hidden flex flex-col h-[calc(100vh-135px)]">
+      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3 mb-3 flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-400 font-black text-xs">
+            AI
+          </div>
+          <div>
+            <div class="text-xs font-bold text-white">Персональный ИИ-тренер</div>
+            <div class="text-[11px] text-zinc-400">Видит твой план, веса и оценки упражнений</div>
+          </div>
+        </div>
+        <button onclick="clearCoachChat()" class="text-[11px] text-zinc-400 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
+          Очистить
+        </button>
+      </div>
+
+      <!-- Быстрые подсказки для тренера -->
+      <div class="flex gap-1.5 overflow-x-auto pb-2 mb-1 no-scrollbar shrink-0">
+        <button onclick="sendQuickCoachPrompt('Поясница устала, убери осевую нагрузку из текущей недели')" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300">
+          Убрать нагрузку на поясницу
+        </button>
+        <button onclick="sendQuickCoachPrompt('Сделай сегодняшнюю тренировку короче, у меня 35 минут')" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300">
+          Сократить день до 35 мин
+        </button>
+        <button onclick="sendQuickCoachPrompt('Добавь 1 упражнение на заднюю дельту в текущий день')" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300">
+          + Задняя дельта
+        </button>
+      </div>
+
+      <!-- Сообщения чата -->
+      <div id="coach-messages" class="flex-1 overflow-y-auto space-y-3 pr-0.5 pb-3 no-scrollbar"></div>
+
+      <!-- Поле ввода -->
+      <div class="shrink-0 pt-2 border-t border-zinc-800/80 flex gap-2">
+        <input id="coach-input" type="text" placeholder="Спроси о технике или попроси изменить план..."
+          onkeydown="if(event.key==='Enter') sendCoachMessage()"
+          class="flex-1 bg-[#13161c] border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        <button id="coach-send-btn" onclick="sendCoachMessage()" class="px-4 py-2.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold shrink-0">
+          ↑
+        </button>
+      </div>
+    </section>
+
+    <!-- ВКЛАДКА 3: МОИ ПЛАНЫ И ПРОФИЛЬ -->
     <section id="tab-settings" class="hidden space-y-4">
       <div class="flex items-center justify-between">
         <h1 class="text-lg font-bold text-white">Планы и профиль</h1>
@@ -108,7 +151,6 @@
         </button>
       </div>
 
-      <!-- Список сохранённых планов (можно держать несколько и переключаться) -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Мои программы</span>
@@ -117,7 +159,15 @@
         <div id="saved-plans-list" class="space-y-2"></div>
       </div>
 
-      <!-- Карточка параметров -->
+      <!-- История завершённых тренировок -->
+      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-sm font-semibold text-white">Журнал тренировок</span>
+          <span id="history-count-badge" class="text-[11px] text-zinc-400">0 сессий</span>
+        </div>
+        <div id="workout-history-list" class="space-y-2 text-xs text-zinc-400">Пока нет завершённых тренировок</div>
+      </div>
+
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Твои параметры</span>
@@ -139,6 +189,65 @@
     </section>
   </main>
 
+  <!-- МОДАЛКА ТЕХНИКИ И ВИДЕО УПРАЖНЕНИЯ -->
+  <div id="exercise-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span id="modal-ex-muscle" class="text-[11px] text-emerald-400 font-semibold">Мышцы</span>
+          <h3 id="modal-ex-title" class="text-base font-bold text-white leading-snug">Название упражнения</h3>
+        </div>
+        <button onclick="closeExerciseModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 bg-zinc-950 border border-zinc-800 rounded-2xl p-2.5">
+        <img id="modal-ex-img-1" src="" alt="Фаза 1" class="w-full h-36 object-cover rounded-xl bg-zinc-900" />
+        <img id="modal-ex-img-2" src="" alt="Фаза 2" class="w-full h-36 object-cover rounded-xl bg-zinc-900" />
+      </div>
+
+      <p id="modal-ex-tip" class="text-xs text-zinc-300 leading-relaxed bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-3"></p>
+
+      <a id="modal-ex-video-link" href="#" target="_blank" rel="noopener"
+        class="block w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-center text-xs font-bold">
+        ▶ Смотреть краткое видео техники
+      </a>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА ЗАВЕРШЕНИЯ ТРЕНИРОВКИ И ОБРАТНОЙ СВЯЗИ -->
+  <div id="finish-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-bold text-white">Итог тренировки</h3>
+        <button onclick="closeFinishModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <div id="finish-stats-summary" class="grid grid-cols-3 gap-2 text-center"></div>
+
+      <div>
+        <div class="text-xs text-zinc-400 mb-1.5">Как прошла тренировка в целом?</div>
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="selectSessionRpe('easy')" class="session-rpe-btn py-2.5 rounded-xl border text-xs font-bold" data-val="easy">😎 Легко</button>
+          <button onclick="selectSessionRpe('good')" class="session-rpe-btn py-2.5 rounded-xl border text-xs font-bold" data-val="good">🔥 В самый раз</button>
+          <button onclick="selectSessionRpe('hard')" class="session-rpe-btn py-2.5 rounded-xl border text-xs font-bold" data-val="hard">🥵 Тяжело</button>
+        </div>
+      </div>
+
+      <div id="finish-ai-status" class="text-[11px] text-center text-zinc-400 min-h-[16px]"></div>
+
+      <div class="space-y-2">
+        <button id="finish-apply-ai-btn" onclick="completeWorkoutAndProgress(true)"
+          class="w-full py-3.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+          ✨ Сохранить и адаптировать следующую неделю (ИИ)
+        </button>
+        <button onclick="completeWorkoutAndProgress(false)"
+          class="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-semibold">
+          Просто сохранить в журнал
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Плавающий таймер отдыха -->
   <div id="rest-timer-bar" class="hidden fixed bottom-16 left-0 right-0 z-30 px-4">
     <div class="max-w-md mx-auto bg-[#13161c] border border-emerald-500/40 shadow-lg shadow-emerald-950/40 rounded-2xl px-4 py-3 flex items-center justify-between">
@@ -153,11 +262,14 @@
     </div>
   </div>
 
-  <!-- Нижняя навигация -->
+  <!-- Нижняя навигация (3 вкладки) -->
   <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-20 bg-[#090a0d]/95 backdrop-blur border-t border-zinc-800">
-    <div class="max-w-md mx-auto grid grid-cols-2 h-14">
+    <div class="max-w-md mx-auto grid grid-cols-3 h-14">
       <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center text-emerald-400 text-xs font-semibold">
         <span>Тренировка</span>
+      </button>
+      <button onclick="switchTab('coach')" id="nav-coach" class="flex flex-col items-center justify-center text-zinc-500 text-xs font-semibold">
+        <span>ИИ-Тренер</span>
       </button>
       <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center text-zinc-500 text-xs font-semibold">
         <span>Планы и Профиль</span>
@@ -165,9 +277,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=4"></script>
-  <script src="js/api.js?v=4"></script>
-  <script src="js/onboarding.js?v=4"></script>
-  <script src="js/app.js?v=4"></script>
+  <script src="js/state.js?v=5"></script>
+  <script src="js/api.js?v=5"></script>
+  <script src="js/exercises-db.js?v=5"></script>
+  <script src="js/onboarding.js?v=5"></script>
+  <script src="js/coach.js?v=5"></script>
+  <script src="js/app.js?v=5"></script>
 </body>
 </html>

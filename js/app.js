@@ -77,7 +77,37 @@ function selectDay(idx) {
   haptic('light');
 }
 
-// ================= УПРАЖНЕНИЯ И ПОДХОДЫ =================
+// ================= МОДАЛКА ТЕХНИКИ И ВИДЕО =================
+function openExerciseModal(exIdx) {
+  const ex = getCurrentExercises()[exIdx];
+  if (!ex) return;
+  const vis = getExerciseVisual(ex.name);
+
+  document.getElementById('modal-ex-muscle').textContent = ex.muscle;
+  document.getElementById('modal-ex-title').textContent = ex.name;
+  document.getElementById('modal-ex-img-1').src = vis.img1;
+  document.getElementById('modal-ex-img-2').src = vis.img2;
+  document.getElementById('modal-ex-tip').textContent = vis.tip;
+  document.getElementById('modal-ex-video-link').href = vis.videoSearchUrl;
+
+  document.getElementById('exercise-modal').classList.remove('hidden');
+  haptic('light');
+}
+
+function closeExerciseModal() {
+  document.getElementById('exercise-modal').classList.add('hidden');
+}
+
+// ================= УПРАЖНЕНИЯ, ПОДХОДЫ И ОБРАТНАЯ СВЯЗЬ =================
+function setExerciseFeedback(exIdx, level) {
+  const ex = getCurrentExercises()[exIdx];
+  if (!ex) return;
+  ex.feedback = ex.feedback === level ? null : level;
+  saveState();
+  renderExercises();
+  haptic('light');
+}
+
 async function swapExercise(exIdx) {
   const exercises = getCurrentExercises();
   const ex = exercises[exIdx];
@@ -102,6 +132,7 @@ async function swapExercise(exIdx) {
     const r = Number(parsed.reps) || (ex.sets[0]?.reps ?? 10);
     ex.name = String(parsed.name);
     ex.muscle = String(parsed.muscle || ex.muscle);
+    ex.feedback = null;
     ex.lastResult = `Замена ИИ: ${w} кг × ${r}`;
     ex.sets = ex.sets.map(s => ({ ...s, weight: w, reps: r, done: false }));
 
@@ -122,6 +153,7 @@ function addCustomExercise() {
     id: `custom_${Date.now()}`,
     name: name.trim(),
     muscle: 'Своё упражнение',
+    feedback: null,
     lastResult: 'Добавлено вручную',
     sets: [
       { weight: 20, reps: 10, done: false },
@@ -151,6 +183,7 @@ function renderExercises() {
   const exercises = getCurrentExercises();
 
   exercises.forEach((ex, exIdx) => {
+    const vis = getExerciseVisual(ex.name);
     const card = document.createElement('div');
     card.className = 'bg-[#13161c] border border-zinc-800/90 rounded-2xl p-4 space-y-3 animate-msg';
 
@@ -176,12 +209,19 @@ function renderExercises() {
       </div>
     `).join('');
 
+    const fb = ex.feedback;
     card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <span class="text-[11px] font-medium text-emerald-400">${ex.muscle}</span>
-          <h2 class="text-sm font-bold text-white leading-snug">${ex.name}</h2>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${ex.lastResult}</div>
+      <div class="flex items-start justify-between gap-2.5">
+        <div onclick="openExerciseModal(${exIdx})" class="flex items-center gap-3 min-w-0 cursor-pointer">
+          <div class="relative shrink-0">
+            <img src="${vis.img1}" alt="" class="w-12 h-12 rounded-xl object-cover bg-zinc-800 border border-zinc-700/60" />
+            <span class="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-zinc-950 border border-zinc-700 text-[10px] flex items-center justify-center text-emerald-400">▶</span>
+          </div>
+          <div class="min-w-0">
+            <span class="text-[11px] font-medium text-emerald-400">${ex.muscle}</span>
+            <h2 class="text-sm font-bold text-white leading-snug truncate">${ex.name}</h2>
+            <div class="text-[11px] text-zinc-500 mt-0.5 truncate">${ex.lastResult}</div>
+          </div>
         </div>
         <button onclick="swapExercise(${exIdx})" class="shrink-0 text-[11px] px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium">
           Занят ↻
@@ -197,9 +237,26 @@ function renderExercises() {
 
       <div class="space-y-2">${setsHtml}</div>
 
-      <button onclick="addSetToExercise(${exIdx})" class="w-full py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">
-        + Добавить подход
-      </button>
+      <!-- Оценка сложности упражнения для ИИ-прогрессии -->
+      <div class="pt-1 border-t border-zinc-800/70 flex items-center justify-between gap-2">
+        <button onclick="addSetToExercise(${exIdx})" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">
+          + Подход
+        </button>
+        <div class="flex items-center gap-1">
+          <button onclick="setExerciseFeedback(${exIdx}, 'easy')"
+            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'easy' ? 'bg-sky-500/20 border-sky-400 text-sky-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+            Легко
+          </button>
+          <button onclick="setExerciseFeedback(${exIdx}, 'good')"
+            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'good' ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+            Норм
+          </button>
+          <button onclick="setExerciseFeedback(${exIdx}, 'hard')"
+            class="text-[10px] px-2 py-1 rounded-lg border font-semibold transition ${fb === 'hard' ? 'bg-rose-500/20 border-rose-400 text-rose-300' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+            Тяжело
+          </button>
+        </div>
+      </div>
     `;
     container.appendChild(card);
   });
@@ -220,12 +277,147 @@ function toggleSet(exIdx, sIdx) {
 }
 
 function resetWorkout() {
-  getCurrentExercises().forEach(ex => ex.sets.forEach(s => s.done = false));
+  getCurrentExercises().forEach(ex => {
+    ex.feedback = null;
+    ex.sets.forEach(s => s.done = false);
+  });
   stopTimer();
   saveState();
   renderExercises();
   setStatus('Подходы текущего дня сброшены');
   haptic('light');
+}
+
+// ================= ЗАВЕРШЕНИЕ ТРЕНИРОВКИ И АВТОПРОГРЕССИЯ ИИ =================
+let selectedSessionRpe = 'good';
+
+function openFinishModal() {
+  const exercises = getCurrentExercises();
+  let doneSets = 0;
+  let totalTonnage = 0;
+
+  exercises.forEach(ex => {
+    ex.sets.forEach(s => {
+      if (s.done) {
+        doneSets++;
+        totalTonnage += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+      }
+    });
+  });
+
+  document.getElementById('finish-stats-summary').innerHTML = `
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Упражнений</div>
+      <div class="text-xs font-bold text-white">${exercises.length}</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Подходов</div>
+      <div class="text-xs font-bold text-emerald-400">${doneSets}</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Тоннаж</div>
+      <div class="text-xs font-bold text-white">${Math.round(totalTonnage)} кг</div>
+    </div>
+  `;
+
+  document.getElementById('finish-ai-status').textContent = '';
+  selectSessionRpe('good');
+  document.getElementById('finish-modal').classList.remove('hidden');
+  haptic('medium');
+}
+
+function closeFinishModal() {
+  document.getElementById('finish-modal').classList.add('hidden');
+}
+
+function selectSessionRpe(val) {
+  selectedSessionRpe = val;
+  document.querySelectorAll('.session-rpe-btn').forEach(btn => {
+    const active = btn.dataset.val === val;
+    btn.className = `session-rpe-btn py-2.5 rounded-xl border text-xs font-bold transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}`;
+  });
+}
+
+async function completeWorkoutAndProgress(useAI) {
+  const plan = getActivePlan();
+  const currentWeek = plan.weeks[state.activeWeek];
+  const currentDay = currentWeek.days[state.activeDay];
+  const statusEl = document.getElementById('finish-ai-status');
+  const aiBtn = document.getElementById('finish-apply-ai-btn');
+
+  // Записываем в журнал истории
+  let totalTonnage = 0;
+  currentDay.exercises.forEach(ex => {
+    ex.sets.forEach(s => {
+      if (s.done) totalTonnage += (Number(s.weight) || 0) * (Number(s.reps) || 0);
+    });
+  });
+
+  state.workoutHistory.unshift({
+    id: `hist_${Date.now()}`,
+    date: new Date().toLocaleDateString('ru-RU'),
+    planTitle: plan.title,
+    dayTitle: `Нед ${state.activeWeek + 1} · ${currentDay.dayName} (${currentDay.focus})`,
+    tonnage: Math.round(totalTonnage),
+    rpe: selectedSessionRpe
+  });
+
+  if (useAI && plan.weeksCount > 1 && state.activeWeek < plan.weeksCount - 1) {
+    aiBtn.disabled = true;
+    statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
+    statusEl.textContent = 'ИИ анализирует твои веса и оценки упражнений...';
+
+    try {
+      const nextWeek = plan.weeks[state.activeWeek + 1];
+      const nextDay = nextWeek.days[state.activeDay];
+      const summary = currentDay.exercises.map(ex => ({
+        name: ex.name,
+        doneWeight: ex.sets[0]?.weight || 20,
+        doneReps: ex.sets[0]?.reps || 10,
+        setsCount: ex.sets.length,
+        feedback: ex.feedback || 'good'
+      }));
+
+      const parsed = await callAI([
+        {
+          role: 'system',
+          content: 'Ты тренер по силовой прогрессии. На основе выполненной тренировки и оценок каждого упражнения (easy=легко, good=нормально, hard=тяжело) и общей усталости скорректируй веса/повторения/подходы на следующую неделю. Отвечай ТОЛЬКО валидным JSON: {"exercises":[{"name":"название","weight":25,"reps":10,"setsCount":3}]}'
+        },
+        {
+          role: 'user',
+          content: `Общая оценка тренировки: ${selectedSessionRpe}. Упражнения текущей недели: ${JSON.stringify(summary)}. План следующей недели: ${JSON.stringify(nextDay.exercises.map(e => e.name))}.`
+        }
+      ], 0.4);
+
+      if (Array.isArray(parsed?.exercises)) {
+        nextDay.exercises.forEach((ex, idx) => {
+          const adj = parsed.exercises[idx];
+          if (!adj) return;
+          const newW = Number(adj.weight) || ex.sets[0]?.weight || 20;
+          const newR = Number(adj.reps) || ex.sets[0]?.reps || 10;
+          const newSets = Math.min(Math.max(Number(adj.setsCount) || ex.sets.length, 2), 6);
+          const prevW = summary[idx]?.doneWeight || newW;
+          const prevR = summary[idx]?.doneReps || newR;
+
+          ex.lastResult = `Прошлый раз: ${prevW} кг × ${prevR} → Новая цель: ${newW} кг × ${newR}`;
+          ex.sets = Array.from({ length: newSets }, () => ({ weight: newW, reps: newR, done: false }));
+        });
+      }
+
+      setStatus('Следующая неделя адаптирована под твои результаты!');
+    } catch (err) {
+      setStatus(`Сохранено в журнал (автопересчёт: ${err.message})`, true);
+    } finally {
+      aiBtn.disabled = false;
+    }
+  } else {
+    setStatus('Тренировка сохранена в журнал!');
+  }
+
+  saveState();
+  closeFinishModal();
+  renderAll();
+  haptic('success');
 }
 
 // ================= ТАЙМЕР ОТДЫХА =================
@@ -265,7 +457,7 @@ function updateTimerUI() {
   document.getElementById('timer-display').textContent = `${m}:${s}`;
 }
 
-// ================= УПРАВЛЕНИЕ НЕСКОЛЬКИМИ ПЛАНАМИ И ПРОФИЛЬ =================
+// ================= УПРАВЛЕНИЕ ПЛАНАМИ, ИСТОРИЯ И ПРОФИЛЬ =================
 function switchActivePlan(planId) {
   state.activePlanId = planId;
   state.activeWeek = 0;
@@ -312,6 +504,26 @@ function renderSettings() {
     `;
   }).join('');
 
+  // Журнал тренировок
+  document.getElementById('history-count-badge').textContent = `${state.workoutHistory.length} сессий`;
+  const histContainer = document.getElementById('workout-history-list');
+  if (state.workoutHistory.length === 0) {
+    histContainer.innerHTML = '<div class="text-xs text-zinc-500">Заверши тренировку, чтобы здесь появилась история и тоннаж.</div>';
+  } else {
+    const rpeLabels = { easy: 'Легко', good: 'Норм', hard: 'Тяжело' };
+    histContainer.innerHTML = state.workoutHistory.slice(0, 5).map(h => `
+      <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between">
+        <div>
+          <div class="text-xs font-bold text-white">${h.dayTitle}</div>
+          <div class="text-[10px] text-zinc-400">${h.date} · Тоннаж: ${h.tonnage} кг</div>
+        </div>
+        <span class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 text-emerald-400 font-semibold">
+          ${rpeLabels[h.rpe] || 'Норм'}
+        </span>
+      </div>
+    `).join('');
+  }
+
   const mainGoal = GOAL_ITEMS.find(g => g.id === state.profile.goals?.[0])?.label || 'Набор мышц';
   document.getElementById('profile-summary').innerHTML = `
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
@@ -343,9 +555,14 @@ function setDefaultRest(sec) {
 
 function switchTab(tab) {
   document.getElementById('tab-workout').classList.toggle('hidden', tab !== 'workout');
+  document.getElementById('tab-coach').classList.toggle('hidden', tab !== 'coach');
   document.getElementById('tab-settings').classList.toggle('hidden', tab !== 'settings');
+
   document.getElementById('nav-workout').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'workout' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-coach').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'coach' ? 'text-emerald-400' : 'text-zinc-500'}`;
   document.getElementById('nav-settings').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'settings' ? 'text-emerald-400' : 'text-zinc-500'}`;
+
+  if (tab === 'coach') renderCoachChat();
   haptic('light');
 }
 
