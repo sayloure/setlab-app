@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=11" />
+  <link rel="stylesheet" href="css/styles.css?v=12" />
 </head>
 <body class="pb-28">
 
@@ -66,6 +66,21 @@
 
     <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-4">
+      <!-- Утренний быстрый чек-ин веса (показывается, если сегодня ещё не взвешивался) -->
+      <div id="morning-weight-banner" class="hidden bg-[#13161c] border border-emerald-500/30 rounded-2xl p-3 flex items-center justify-between gap-2 animate-msg">
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-white">⚖️ Утренний замер веса</div>
+          <div class="text-[10px] text-zinc-400 truncate">Натощак после туалета — для точного тренда</div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <input id="quick-weight-input" type="number" step="0.1" placeholder="кг"
+            class="w-16 bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 px-2 text-center text-xs font-bold text-white outline-none focus:border-emerald-500" />
+          <button onclick="quickLogWeight()" class="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+            OK
+          </button>
+        </div>
+      </div>
+
       <div class="bg-[#13161c] border border-zinc-800/90 rounded-2xl p-3.5 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
@@ -85,7 +100,6 @@
         <div id="week-selector" class="grid grid-cols-4 gap-1.5"></div>
         <div id="day-selector" class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar"></div>
 
-        <!-- Строка статуса и кнопка досрочного завершения цикла -->
         <div class="flex items-center justify-between gap-2 pt-0.5">
           <div id="ai-status" class="text-[11px] text-zinc-400 min-h-[14px] truncate"></div>
           <button id="early-finish-cycle-btn" onclick="openCycleCompleteModal()" class="hidden shrink-0 text-[11px] text-amber-400 hover:text-amber-300 font-semibold">
@@ -117,7 +131,7 @@
           </div>
           <div>
             <div class="text-xs font-bold text-white">Персональный ИИ-тренер</div>
-            <div class="text-[11px] text-zinc-400">Помнит диалог, пропуски и оценки подходов</div>
+            <div class="text-[11px] text-zinc-400">Помнит диалог, вес, пропуски и оценки</div>
           </div>
         </div>
         <button onclick="clearCoachChat()" class="text-[11px] text-zinc-400 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800">
@@ -149,15 +163,41 @@
       </div>
     </section>
 
-    <!-- ВКЛАДКА 3: МОИ ПЛАНЫ И ПРОФИЛЬ -->
+    <!-- ВКЛАДКА 3: ПЛАНЫ, ВЕС И ПРОФИЛЬ -->
     <section id="tab-settings" class="hidden space-y-4">
       <div class="flex items-center justify-between">
-        <h1 class="text-lg font-bold text-white">Планы и профиль</h1>
+        <h1 class="text-lg font-bold text-white">Планы, вес и профиль</h1>
         <button onclick="openOnboarding(true, 'mode')" class="text-xs px-3 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 font-bold">
           + Создать план
         </button>
       </div>
 
+      <!-- ТРЕКЕР ВЕСА, ГРАФИК И РАСЧЁТ ТЕМПА -->
+      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="text-sm font-semibold text-white">Динамика веса и прогноз</div>
+            <div class="text-[10px] text-zinc-400">Взвешивайся утром натощак 2–3 раза в неделю</div>
+          </div>
+          <button onclick="openWeightModal()" class="text-xs px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold">
+            + Замер
+          </button>
+        </div>
+
+        <!-- Ключевые метрики веса -->
+        <div id="weight-metrics-grid" class="grid grid-cols-3 gap-2 text-center"></div>
+
+        <!-- SVG График веса -->
+        <div id="weight-chart-box" class="bg-zinc-950 border border-zinc-800/90 rounded-2xl p-3"></div>
+
+        <!-- Прогноз достижения цели по реальному темпу -->
+        <div id="weight-forecast-banner" class="text-[11px] text-zinc-300 bg-zinc-950/70 border border-zinc-800/80 rounded-xl p-2.5 leading-relaxed"></div>
+
+        <!-- Последние замеры -->
+        <div id="weight-history-list" class="space-y-1.5 max-h-36 overflow-y-auto no-scrollbar"></div>
+      </div>
+
+      <!-- Мои программы -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Мои программы</span>
@@ -169,6 +209,7 @@
         </button>
       </div>
 
+      <!-- Журнал тренировок -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Журнал тренировок</span>
@@ -177,6 +218,7 @@
         <div id="workout-history-list" class="space-y-2 text-xs text-zinc-400">Пока нет завершённых тренировок</div>
       </div>
 
+      <!-- Параметры тела -->
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-sm font-semibold text-white">Твои параметры</span>
@@ -197,6 +239,42 @@
       </div>
     </section>
   </main>
+
+  <!-- МОДАЛКА ЗАМЕРА ВЕСА -->
+  <div id="weight-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Записать вес тела</h3>
+          <p class="text-[11px] text-zinc-400">Правило: утром натощак после туалета, до воды и еды</p>
+        </div>
+        <button onclick="closeWeightModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3">
+          <label class="text-[10px] text-zinc-400 block">Вес сегодня (кг)</label>
+          <input id="modal-weight-val" type="number" step="0.1" class="w-full bg-transparent text-xl font-black text-white outline-none mt-1" />
+        </div>
+        <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3">
+          <label class="text-[10px] text-zinc-400 block">Дата замера</label>
+          <input id="modal-weight-date" type="date" class="w-full bg-transparent text-xs font-bold text-zinc-200 outline-none mt-2" />
+        </div>
+      </div>
+
+      <div>
+        <label class="text-[11px] text-zinc-400 block mb-1">Условия замера (для точности тренда)</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="selectWeightCondition('fasted')" class="w-cond-btn py-2 rounded-xl border text-xs font-semibold" data-val="fasted">🌅 Утром натощак</button>
+          <button type="button" onclick="selectWeightCondition('day')" class="w-cond-btn py-2 rounded-xl border text-xs font-semibold" data-val="day">☀️ Днём / после еды</button>
+        </div>
+      </div>
+
+      <button onclick="saveWeightEntry()" class="w-full py-3.5 rounded-2xl bg-emerald-500 text-zinc-950 text-xs font-black">
+        Сохранить замер и пересчитать тренд
+      </button>
+    </div>
+  </div>
 
   <!-- МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ -->
   <div id="add-exercise-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
@@ -273,7 +351,7 @@
     </div>
   </div>
 
-  <!-- МОДАЛКА ИТОГОВ ЦИКЛА (ДОСРОЧНО ИЛИ ПО ОКОНЧАНИИ) И НОВЫЙ МЕСЯЦ -->
+  <!-- МОДАЛКА ИТОГОВ ЦИКЛА -->
   <div id="cycle-complete-modal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-emerald-500/40 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[88vh] overflow-y-auto no-scrollbar">
       <div class="flex items-start justify-between gap-2">
@@ -285,9 +363,7 @@
       </div>
 
       <div id="cycle-stats-grid" class="grid grid-cols-4 gap-1.5 text-center"></div>
-
       <div id="cycle-forecast-box" class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3.5 space-y-1.5 text-xs"></div>
-
       <div id="cycle-ai-status" class="text-[11px] text-center text-zinc-400 min-h-[16px]"></div>
 
       <button id="generate-next-cycle-btn" onclick="generateNextMonthProgram()"
@@ -310,7 +386,6 @@
       </div>
 
       <div id="hd-metrics" class="grid grid-cols-3 gap-2 text-center shrink-0"></div>
-
       <div class="text-xs font-semibold text-zinc-300 shrink-0">Выполненные упражнения:</div>
       <div id="hd-exercises" class="space-y-2 overflow-y-auto no-scrollbar flex-1"></div>
     </div>
@@ -390,11 +465,11 @@
     </div>
   </nav>
 
-  <script src="js/state.js?v=11"></script>
-  <script src="js/api.js?v=11"></script>
-  <script src="js/exercises-db.js?v=11"></script>
-  <script src="js/onboarding.js?v=11"></script>
-  <script src="js/coach.js?v=11"></script>
-  <script src="js/app.js?v=11"></script>
+  <script src="js/state.js?v=12"></script>
+  <script src="js/api.js?v=12"></script>
+  <script src="js/exercises-db.js?v=12"></script>
+  <script src="js/onboarding.js?v=12"></script>
+  <script src="js/coach.js?v=12"></script>
+  <script src="js/app.js?v=12"></script>
 </body>
 </html>

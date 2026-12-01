@@ -43,6 +43,235 @@ function getGoalNamesText() {
     .join(', ');
 }
 
+// ================= УЧЁТ ВЕСА, СКОЛЬЗЯЩЕЕ СРЕДНЕЕ И ГРАФИК =================
+let selectedWeightCond = 'fasted';
+
+function ensureBaselineWeightEntry() {
+  if (!Array.isArray(state.weightLog)) state.weightLog = [];
+  if (state.weightLog.length === 0 && state.profile.weight) {
+    state.weightLog.push({
+      date: getTodayIsoDate(),
+      weight: Number(state.profile.weight),
+      condition: 'fasted'
+    });
+    saveState();
+  }
+}
+
+function renderMorningWeightBanner() {
+  ensureBaselineWeightEntry();
+  const banner = document.getElementById('morning-weight-banner');
+  if (!banner) return;
+  const todayIso = getTodayIsoDate();
+  const hasToday = state.weightLog.some(w => w.date === todayIso);
+  banner.classList.toggle('hidden', hasToday);
+  const inp = document.getElementById('quick-weight-input');
+  if (inp && !inp.value) inp.placeholder = String(state.profile.weight || 80);
+}
+
+function quickLogWeight() {
+  const inp = document.getElementById('quick-weight-input');
+  const val = Number(inp?.value);
+  if (!val || val < 30 || val > 300) return;
+
+  addOrUpdateWeightPoint(getTodayIsoDate(), val, 'fasted');
+  inp.value = '';
+  renderAll();
+  setStatus(`Утренний вес ${val} кг записан!`);
+  haptic('success');
+}
+
+function openWeightModal() {
+  document.getElementById('modal-weight-val').value = state.profile.weight || 80;
+  document.getElementById('modal-weight-date').value = getTodayIsoDate();
+  selectWeightCondition('fasted');
+  document.getElementById('weight-modal').classList.remove('hidden');
+  haptic('light');
+}
+
+function closeWeightModal() {
+  document.getElementById('weight-modal').classList.add('hidden');
+}
+
+function selectWeightCondition(cond) {
+  selectedWeightCond = cond;
+  document.querySelectorAll('.w-cond-btn').forEach(btn => {
+    const active = btn.dataset.val === cond;
+    btn.className = `w-cond-btn py-2 rounded-xl border text-xs font-semibold transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}`;
+  });
+}
+
+function addOrUpdateWeightPoint(dateIso, weightVal, condition) {
+  const existingIdx = state.weightLog.findIndex(w => w.date === dateIso);
+  if (existingIdx !== -1) {
+    state.weightLog[existingIdx] = { date: dateIso, weight: weightVal, condition };
+  } else {
+    state.weightLog.push({ date: dateIso, weight: weightVal, condition });
+  }
+  state.weightLog.sort((a, b) => a.date.localeCompare(b.date));
+
+  // Обновляем актуальный вес в профиле последним по дате замером
+  const latest = state.weightLog[state.weightLog.length - 1];
+  if (latest) {
+    state.profile.weight = latest.weight;
+  }
+  saveState();
+}
+
+function saveWeightEntry() {
+  const val = Number(document.getElementById('modal-weight-val').value);
+  const dateIso = document.getElementById('modal-weight-date').value || getTodayIsoDate();
+  if (!val || val < 30 || val > 300) return;
+
+  addOrUpdateWeightPoint(dateIso, val, selectedWeightCond);
+  closeWeightModal();
+  renderAll();
+  haptic('success');
+}
+
+function deleteWeightEntry(dateIso) {
+  if (state.weightLog.length <= 1) return;
+  state.weightLog = state.weightLog.filter(w => w.date !== dateIso);
+  const latest = state.weightLog[state.weightLog.length - 1];
+  if (latest) state.profile.weight = latest.weight;
+  saveState();
+  renderAll();
+  haptic('light');
+}
+
+function calcWeightAnalytics() {
+  ensureBaselineWeightEntry();
+  const sorted = [...state.weightLog].sort((a, b) => a.date.localeCompare(b.date));
+  const first = sorted[0];
+  const latest = sorted[sorted.length - 1];
+
+  // Скользящее среднее по последним замерам за 7 дней
+  const latestMs = new Date(latest.date).getTime();
+  const last7DaysPoints = sorted.filter(p => (latestMs - new Date(p.date).getTime()) <= 7 * 86400000);
+  const avg7 = last7DaysPoints.reduce((acc, p) => acc + p.weight, 0) / last7DaysPoints.length;
+
+  const totalDelta = Number((latest.weight - first.weight).toFixed(1));
+  const daysSpan = Math.max((new Date(latest.date) - new Date(first.date)) / 86400000, 1);
+  const weeklyPace = sorted.length >= 2 && daysSpan >= 3
+    ? Number(((latest.weight - first.weight) / (daysSpan / 7)).toFixed(2))
+    : null;
+
+  return {
+    sorted,
+    first,
+    latest,
+    avg7: Number(avg7.toFixed(1)),
+    totalDelta,
+    weeklyPace
+  };
+}
+
+function renderWeightTracker() {
+  const analytics = calcWeightAnalytics();
+  const targetW = Number(state.profile.targetWeight) || analytics.latest.weight;
+  const deltaSign = analytics.totalDelta > 0 ? '+' : '';
+
+  document.getElementById('weight-metrics-grid').innerHTML = `
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Средний (7 дн)</div>
+      <div class="text-xs font-bold text-white">${analytics.avg7} кг</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">Изменение</div>
+      <div class="text-xs font-bold ${analytics.totalDelta === 0 ? 'text-zinc-300' : 'text-emerald-400'}">${deltaSign}${analytics.totalDelta} кг</div>
+    </div>
+    <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+      <div class="text-[10px] text-zinc-500">До цели (${targetW})</div>
+      <div class="text-xs font-bold text-amber-400">${Math.abs(Number((analytics.avg7 - targetW).toFixed(1)))} кг</div>
+    </div>
+  `;
+
+  // Рисуем SVG-график (последние 14 замеров)
+  const chartBox = document.getElementById('weight-chart-box');
+  const points = analytics.sorted.slice(-14);
+
+  if (points.length < 2) {
+    chartBox.innerHTML = `
+      <div class="text-center py-4 space-y-1">
+        <div class="text-xs font-semibold text-zinc-300">Стартовый замер: ${points[0].weight} кг (${formatShortRuDate(points[0].date)})</div>
+        <div class="text-[11px] text-zinc-500">Добавь второй замер через 2–3 дня утром натощак — здесь построится график тренда и темп в кг/нед.</div>
+      </div>
+    `;
+  } else {
+    const W = 320;
+    const H = 115;
+    const padX = 18;
+    const padY = 18;
+    const weights = points.map(p => p.weight);
+    const minW = Math.min(...weights, targetW) - 0.8;
+    const maxW = Math.max(...weights, targetW) + 0.8;
+    const rangeW = Math.max(maxW - minW, 1);
+
+    const coords = points.map((p, i) => {
+      const x = padX + (i / (points.length - 1)) * (W - padX * 2);
+      const y = padY + ((maxW - p.weight) / rangeW) * (H - padY * 2);
+      return { x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), weight: p.weight, date: formatShortRuDate(p.date) };
+    });
+
+    const targetY = Number((padY + ((maxW - targetW) / rangeW) * (H - padY * 2)).toFixed(1));
+    const polylinePoints = coords.map(c => `${c.x},${c.y}`).join(' ');
+    const areaPoints = `${coords[0].x},${H - 6} ${polylinePoints} ${coords[coords.length - 1].x},${H - 6}`;
+
+    chartBox.innerHTML = `
+      <div class="flex items-center justify-between text-[10px] text-zinc-500 mb-1">
+        <span>Тренд веса (${points.length} зам.)</span>
+        <span class="text-emerald-400">— Факт · --- Цель ${targetW} кг</span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" class="w-full h-28 overflow-visible">
+        <defs>
+          <linearGradient id="weightGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#10b981" stop-opacity="0.28" />
+            <stop offset="100%" stop-color="#10b981" stop-opacity="0.0" />
+          </linearGradient>
+        </defs>
+        <line x1="${padX}" y1="${targetY}" x2="${W - padX}" y2="${targetY}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4 4" opacity="0.6" />
+        <polygon points="${areaPoints}" fill="url(#weightGrad)" />
+        <polyline fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polylinePoints}" />
+        ${coords.map((c, idx) => `
+          <circle cx="${c.x}" cy="${c.y}" r="${idx === coords.length - 1 ? 4 : 3}" fill="#10b981" stroke="#090a0d" stroke-width="1.5" />
+          ${(idx === 0 || idx === coords.length - 1) ? `<text x="${c.x}" y="${c.y - 7}" text-anchor="middle" fill="#e4e4e7" font-size="9" font-weight="bold">${c.weight}</text>` : ''}
+        `).join('')}
+      </svg>
+    `;
+  }
+
+  // Прогноз по фактическому темпу
+  const forecastEl = document.getElementById('weight-forecast-banner');
+  const diffToGoal = Math.abs(analytics.avg7 - targetW);
+  if (diffToGoal < 0.5) {
+    forecastEl.innerHTML = '🏆 Ты уже вышел на свой целевой вес! Можно зафиксировать результат или поставить новую цель в анкете.';
+  } else if (analytics.weeklyPace !== null && Math.abs(analytics.weeklyPace) >= 0.1) {
+    const movingRightDirection = (targetW < analytics.avg7 && analytics.weeklyPace < 0) || (targetW > analytics.avg7 && analytics.weeklyPace > 0);
+    if (movingRightDirection) {
+      const weeksLeft = Math.ceil(diffToGoal / Math.abs(analytics.weeklyPace));
+      forecastEl.innerHTML = `📈 Реальный темп: <span class="text-emerald-400 font-bold">${analytics.weeklyPace > 0 ? '+' : ''}${analytics.weeklyPace} кг/нед</span>. При таком ритме выйдешь на цель <span class="text-white font-bold">${targetW} кг</span> примерно через <span class="text-white font-bold">${weeksLeft} нед.</span>`;
+    } else {
+      forecastEl.innerHTML = `⚠️ Сейчас вес движется в обратную от цели сторону (${analytics.weeklyPace > 0 ? '+' : ''}${analytics.weeklyPace} кг/нед). Скорректируем калорийность на следующем шаге.`;
+    }
+  } else {
+    forecastEl.innerHTML = '💡 Взвешивайся 2–3 раза в неделю утром натощак — после 2–3 замеров здесь появится расчёт твоего темпа в кг/нед и точная дата цели.';
+  }
+
+  // Список последних замеров
+  const histBox = document.getElementById('weight-history-list');
+  const reversed = [...analytics.sorted].reverse().slice(0, 6);
+  histBox.innerHTML = reversed.map(item => `
+    <div class="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-zinc-950/80 border border-zinc-800/80 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="text-zinc-400">${formatShortRuDate(item.date)}</span>
+        <span class="font-bold text-white">${item.weight} кг</span>
+        <span class="text-[10px] text-zinc-500">${item.condition === 'fasted' ? 'натощак' : 'днём'}</span>
+      </div>
+      ${analytics.sorted.length > 1 ? `<button onclick="deleteWeightEntry('${item.date}')" class="text-[11px] text-zinc-500 hover:text-rose-400 px-1">✕</button>` : ''}
+    </div>
+  `).join('');
+}
+
 // ================= КАЛЕНДАРЬ И АВТОЗАКРЫТИЕ ПРОСРОЧЕННЫХ ТРЕНИРОВОК =================
 function syncCalendarAndAutoSkip() {
   const plan = getActivePlan();
@@ -1080,7 +1309,7 @@ async function completeWorkoutAndProgress(useAI) {
   haptic('success');
 }
 
-// ================= ИТОГИ ЦИКЛА (ДОСРОЧНО ИЛИ ПО ОКОНЧАНИИ) И НОВЫЙ МЕСЯЦ =================
+// ================= ИТОГИ ЦИКЛА И НОВЫЙ МЕСЯЦ =================
 function getPlanProgressStats(plan) {
   let completedCount = 0;
   let skippedCount = 0;
@@ -1130,6 +1359,7 @@ function getPlanProgressStats(plan) {
 function openCycleCompleteModal() {
   const plan = getActivePlan();
   const stats = getPlanProgressStats(plan);
+  const wAnalytics = calcWeightAnalytics();
 
   document.getElementById('cycle-stats-grid').innerHTML = `
     <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
@@ -1150,7 +1380,7 @@ function openCycleCompleteModal() {
     </div>
   `;
 
-  const curW = Number(state.profile.weight) || 80;
+  const curW = wAnalytics.avg7;
   const tarW = Number(state.profile.targetWeight) || curW;
   const diff = Math.abs(curW - tarW);
   const mainGoalId = state.profile.goals?.[0] || 'build_muscle';
@@ -1161,13 +1391,15 @@ function openCycleCompleteModal() {
   let forecastHtml = '';
   if (diff >= 1) {
     const baseRate = mainGoalId === 'lose_fat' ? 0.65 : 0.35;
-    const realRate = Math.max(Number((baseRate * adherenceRatio).toFixed(2)), 0.25);
+    const realRate = (wAnalytics.weeklyPace && Math.abs(wAnalytics.weeklyPace) >= 0.15)
+      ? Math.abs(wAnalytics.weeklyPace)
+      : Math.max(Number((baseRate * adherenceRatio).toFixed(2)), 0.25);
     const estWeeks = Math.ceil(diff / realRate);
     const estMonths = Math.max(1, Math.round(estWeeks / 4.3));
     forecastHtml = `
       <div class="font-bold text-emerald-400">🎯 Прогноз достижения цели (${curW} → ${tarW} кг)</div>
       <p class="text-zinc-300 leading-relaxed">
-        С учётом твоей фактической регулярности (${stats.completedCount} выполнено, ${stats.skippedCount} пропущено) темп составит ~${realRate} кг/нед. Ориентировочный срок выхода на целевой вес: <span class="text-white font-bold">~${estWeeks} нед. (${estMonths} мес.)</span>.
+        С учётом твоей динамики веса и регулярности (${stats.completedCount} выполнено, ${stats.skippedCount} пропущено) темп составит ~${realRate} кг/нед. Ориентировочный срок выхода на целевой вес: <span class="text-white font-bold">~${estWeeks} нед. (${estMonths} мес.)</span>.
       </p>
     `;
   } else {
@@ -1196,21 +1428,22 @@ async function generateNextMonthProgram() {
   const statusEl = document.getElementById('cycle-ai-status');
   const prevPlan = getActivePlan();
   const stats = getPlanProgressStats(prevPlan);
+  const wAnalytics = calcWeightAnalytics();
 
   btn.disabled = true;
   btn.textContent = 'ИИ строит следующий месяц с прогрессией...';
   statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-  statusEl.textContent = 'Анализирую выполненные тренировки, пропуски и оценки подходов...';
+  statusEl.textContent = 'Анализирую выполненные тренировки, динамику веса и оценки подходов...';
 
   try {
     const parsed = await callAI([
       {
         role: 'system',
-        content: 'Ты элитный персональный тренер. Ученик завершил текущий цикл (возможно досрочно). На основе реально выполненных тренировок, их оценок по подходам (easy/good/hard) и списка пропущенных дней составь НОВУЮ программу на следующий месяц (4 недели) с адекватной прогрессией (не завышай веса на те группы мышц, дни которых часто пропускались; повышай там, где было легко). Отвечай ТОЛЬКО валидным JSON: {"planTitle":"Название нового цикла","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":30,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
+        content: 'Ты элитный персональный тренер. Ученик завершил текущий цикл (возможно досрочно). На основе реально выполненных тренировок, их оценок по подходам (easy/good/hard), динамики веса тела и списка пропущенных дней составь НОВУЮ программу на следующий месяц (4 недели) с адекватной прогрессией. Отвечай ТОЛЬКО валидным JSON: {"planTitle":"Название нового цикла","days":[{"dayName":"Пн","focus":"Фокус дня","exercises":[{"name":"Упражнение на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":30,"reps":10,"setsCount":3}]}]}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
       },
       {
         role: 'user',
-        content: `Цели (по приоритету): ${getGoalNamesText()}. Параметры: ${state.profile.weight} → ${state.profile.targetWeight} кг, график ${state.profile.frequency} дн/нед (${state.profile.days.join(', ')}), оборудование: ${state.profile.equipment.join(', ')}, травмы: ${state.profile.injuries || 'нет'}. Прошлый план: "${prevPlan.title}". Реально выполнено сессий: ${stats.completedCount}, пропущено: ${stats.skippedCount} (${stats.skippedSessions.join('; ') || 'нет'}). Детали выполненных тренировок: ${JSON.stringify(stats.completedSessions.slice(-8))}.`
+        content: `Цели (по приоритету): ${getGoalNamesText()}. Актуальный средний вес: ${wAnalytics.avg7} кг (изменение за период: ${wAnalytics.totalDelta} кг, цель: ${state.profile.targetWeight} кг). График ${state.profile.frequency} дн/нед (${state.profile.days.join(', ')}), оборудование: ${state.profile.equipment.join(', ')}, травмы: ${state.profile.injuries || 'нет'}. Прошлый план: "${prevPlan.title}". Выполнено сессий: ${stats.completedCount}, пропущено: ${stats.skippedCount} (${stats.skippedSessions.join('; ') || 'нет'}). Детали выполненных тренировок: ${JSON.stringify(stats.completedSessions.slice(-8))}.`
       }
     ], 0.5);
 
@@ -1438,6 +1671,8 @@ function deletePlan(planId) {
 }
 
 function renderSettings() {
+  renderWeightTracker();
+
   const activePlan = getActivePlan();
   const finishCycleBtn = document.getElementById('settings-finish-cycle-btn');
   if (finishCycleBtn) {
@@ -1531,6 +1766,7 @@ function switchTab(tab) {
 }
 
 function renderAll() {
+  renderMorningWeightBanner();
   syncCalendarAndAutoSkip();
   renderPlanNavigation();
   renderExercises();

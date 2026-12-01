@@ -1048,8 +1048,14 @@ async function runPlanGeneration() {
       state.dailyGenerations.count += 1;
     }
 
-    let firstValidDayIdx = 0;
+    // Фиксируем стартовый вес в журнале замеров
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (!state.weightLog.some(w => w.date === todayIso)) {
+      state.weightLog.push({ date: todayIso, weight: obDraft.weight, condition: 'fasted' });
+      state.weightLog.sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    let firstValidDayIdx = 0;
     const foundIdx = weeks[0].days.findIndex(d => d.scheduledDate >= todayIso);
     if (foundIdx !== -1) firstValidDayIdx = foundIdx;
 

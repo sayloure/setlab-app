@@ -59,74 +59,90 @@ function createStarterPlan() {
         {
           dayName: 'Пн',
           focus: 'Верх тела (База)',
+          completed: false,
+          skipped: false,
+          skipReason: '',
           exercises: [
             {
               id: `w${w}_d1_1`,
               name: 'Жим в грудном тренажере сидя',
+              enName: 'Leverage Chest Press',
+              type: 'weighted',
               muscle: 'Грудь',
-              feedback: null, // 'easy' | 'good' | 'hard'
               lastResult: `Нед ${w} · План: ${55 + (w - 1) * 2.5} кг × 10`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 55 + (w - 1) * 2.5, reps: 10, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 55 + (w - 1) * 2.5, reps: 10, done: false, rpe: 'good' }))
             },
             {
               id: `w${w}_d1_2`,
               name: 'Тяга верхнего блока широким хватом',
+              enName: 'Wide-Grip Lat Pulldown',
+              type: 'weighted',
               muscle: 'Спина',
-              feedback: null,
               lastResult: `Нед ${w} · План: ${50 + (w - 1) * 2.5} кг × 12`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 50 + (w - 1) * 2.5, reps: 12, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 50 + (w - 1) * 2.5, reps: 12, done: false, rpe: 'good' }))
             },
             {
               id: `w${w}_d1_3`,
               name: 'Махи гантелями в стороны стоя',
+              enName: 'Side Lateral Raise',
+              type: 'weighted',
               muscle: 'Плечи',
-              feedback: null,
               lastResult: `Нед ${w} · План: 10 кг × ${13 + w}`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 10, reps: 13 + w, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 10, reps: 13 + w, done: false, rpe: 'good' }))
             }
           ]
         },
         {
           dayName: 'Ср',
           focus: 'Низ тела (Ноги)',
+          completed: false,
+          skipped: false,
+          skipReason: '',
           exercises: [
             {
               id: `w${w}_d2_1`,
               name: 'Жим ногами в тренажере',
+              enName: 'Leg Press',
+              type: 'weighted',
               muscle: 'Квадрицепс',
-              feedback: null,
               lastResult: `Нед ${w} · План: ${100 + (w - 1) * 5} кг × 12`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 100 + (w - 1) * 5, reps: 12, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 100 + (w - 1) * 5, reps: 12, done: false, rpe: 'good' }))
             },
             {
               id: `w${w}_d2_2`,
               name: 'Сгибание ног лежа в тренажере',
+              enName: 'Lying Leg Curls',
+              type: 'weighted',
               muscle: 'Бицепс бедра',
-              feedback: null,
               lastResult: `Нед ${w} · План: ${35 + (w - 1) * 2.5} кг × 12`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 35 + (w - 1) * 2.5, reps: 12, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 35 + (w - 1) * 2.5, reps: 12, done: false, rpe: 'good' }))
             }
           ]
         },
         {
           dayName: 'Пт',
           focus: 'Фулбади и руки',
+          completed: false,
+          skipped: false,
+          skipReason: '',
           exercises: [
             {
               id: `w${w}_d3_1`,
               name: 'Тяга нижнего блока к поясу',
+              enName: 'Seated Cable Rows',
+              type: 'weighted',
               muscle: 'Спина',
-              feedback: null,
               lastResult: `Нед ${w} · План: ${45 + (w - 1) * 2.5} кг × 12`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 45 + (w - 1) * 2.5, reps: 12, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 45 + (w - 1) * 2.5, reps: 12, done: false, rpe: 'good' }))
             },
             {
               id: `w${w}_d3_2`,
               name: 'Разгибание рук на верхнем блоке (канат)',
+              enName: 'Triceps Pushdown - Rope Attachment',
+              type: 'weighted',
               muscle: 'Трицепс',
-              feedback: null,
               lastResult: `Нед ${w} · План: 25 кг × 12`,
-              sets: Array.from({ length: 3 }, () => ({ weight: 25, reps: 12, done: false }))
+              sets: Array.from({ length: 3 }, () => ({ weight: 25, reps: 12, done: false, rpe: 'good' }))
             }
           ]
         }
@@ -137,10 +153,12 @@ function createStarterPlan() {
 
 const initialPlans = JSON.parse(localStorage.getItem('setlab_plans'));
 const starterPlan = createStarterPlan();
+const savedProfile = { ...DEFAULT_PROFILE, ...(JSON.parse(localStorage.getItem('setlab_profile')) || {}) };
+const savedWeightLog = JSON.parse(localStorage.getItem('setlab_weight_log'));
 
 const state = {
   onboarded: localStorage.getItem('setlab_onboarded') === 'true',
-  profile: { ...DEFAULT_PROFILE, ...(JSON.parse(localStorage.getItem('setlab_profile')) || {}) },
+  profile: savedProfile,
   plans: Array.isArray(initialPlans) && initialPlans.length > 0 ? initialPlans : [starterPlan],
   activePlanId: localStorage.getItem('setlab_active_plan_id') || starterPlan.id,
   activeWeek: Number(localStorage.getItem('setlab_active_week')) || 0,
@@ -148,7 +166,8 @@ const state = {
   defaultRest: Number(localStorage.getItem('setlab_rest')) || 90,
   dailyGenerations: JSON.parse(localStorage.getItem('setlab_daily_gen')) || { date: '', count: 0 },
   workoutHistory: JSON.parse(localStorage.getItem('setlab_history')) || [],
-  coachChat: JSON.parse(localStorage.getItem('setlab_coach_chat')) || []
+  coachChat: JSON.parse(localStorage.getItem('setlab_coach_chat')) || [],
+  weightLog: Array.isArray(savedWeightLog) ? savedWeightLog : []
 };
 
 function saveState() {
@@ -162,6 +181,7 @@ function saveState() {
   localStorage.setItem('setlab_daily_gen', JSON.stringify(state.dailyGenerations));
   localStorage.setItem('setlab_history', JSON.stringify(state.workoutHistory));
   localStorage.setItem('setlab_coach_chat', JSON.stringify(state.coachChat));
+  localStorage.setItem('setlab_weight_log', JSON.stringify(state.weightLog));
 }
 
 function getActivePlan() {
