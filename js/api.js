@@ -3,7 +3,6 @@ const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
 
 // Модели AnyModel для текстовых задач (сначала быстрая DeepSeek, резерв Qwen)
 const TEXT_MODELS_CHAIN = [
-  'ds/deepseek-v4.1-flash',
   'qwen/qwen3.8-max',
   'am/free'
 ];
