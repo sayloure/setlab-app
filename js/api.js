@@ -9,7 +9,8 @@ const TEXT_MODELS_CHAIN = [
 
 // Модели AnyModel для распознавания фото еды (Vision)
 const VISION_MODELS_CHAIN = [
-  'ds/deepseek-v4-flash-vision'
+  'ds/deepseek-v4-flash-vision',
+  'qwen/qwen3.8-max'
 ];
 
 const OPENROUTER_TEXT_FALLBACK = 'openrouter/free';

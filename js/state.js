@@ -159,6 +159,7 @@ const savedCoachChats = JSON.parse(localStorage.getItem('setlab_coach_chats_by_p
 const savedNutritionLog = JSON.parse(localStorage.getItem('setlab_nutrition_log'));
 const savedWaterLog = JSON.parse(localStorage.getItem('setlab_water_log'));
 const savedCustomMacros = JSON.parse(localStorage.getItem('setlab_custom_macros'));
+const savedMealPlan = JSON.parse(localStorage.getItem('setlab_meal_plan'));
 
 const state = {
   onboarded: localStorage.getItem('setlab_onboarded') === 'true',
@@ -174,7 +175,8 @@ const state = {
   weightLog: Array.isArray(savedWeightLog) ? savedWeightLog : [],
   nutritionLog: (savedNutritionLog && typeof savedNutritionLog === 'object') ? savedNutritionLog : {},
   waterLog: (savedWaterLog && typeof savedWaterLog === 'object') ? savedWaterLog : {},
-  customMacros: savedCustomMacros || null
+  customMacros: savedCustomMacros || null,
+  mealPlan: savedMealPlan || null
 };
 
 function saveState() {
@@ -192,6 +194,7 @@ function saveState() {
   localStorage.setItem('setlab_nutrition_log', JSON.stringify(state.nutritionLog));
   localStorage.setItem('setlab_water_log', JSON.stringify(state.waterLog));
   localStorage.setItem('setlab_custom_macros', JSON.stringify(state.customMacros));
+  localStorage.setItem('setlab_meal_plan', JSON.stringify(state.mealPlan));
 }
 
 function getActivePlan() {

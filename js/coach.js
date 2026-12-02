@@ -1,7 +1,56 @@
-// Живой чат с ИИ-тренером SETLAB: индивидуальная история переписки под каждый план
+// Живой чат с ИИ-тренером SETLAB: индивидуальная история переписки под каждый план + поддержка таблиц
 
 let pendingPlanPatch = null;
 let pendingPatchPlanId = null;
+
+function formatChatMarkdown(rawText) {
+  const esc = String(rawText || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+
+  const lines = esc.split('\n');
+  let html = '';
+  let inTable = false;
+  let tableRows = [];
+
+  const flushTable = () => {
+    if (!inTable || tableRows.length === 0) return;
+    const rows = tableRows.filter(r => !/^\|?[\s\-:|]+\|?$/.test(r.trim()));
+    if (rows.length > 0) {
+      html += '<div class="overflow-x-auto my-2 rounded-xl border border-zinc-800"><table class="w-full text-[11px] text-left border-collapse">';
+      rows.forEach((row, idx) => {
+        const cells = row.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        const tag = idx === 0 ? 'th' : 'td';
+        const rowClass = idx === 0
+          ? 'bg-zinc-900 text-emerald-400 font-bold'
+          : 'border-t border-zinc-800/80 text-zinc-200';
+        html += `<tr class="${rowClass}">` +
+          cells.map(c => `<${tag} class="px-2.5 py-1.5 whitespace-nowrap">${c.replace(/\*\*(.+?)\*\*/g, '<strong class="text-white">$1</strong>')}</${tag}>`).join('') +
+          '</tr>';
+      });
+      html += '</table></div>';
+    }
+    inTable = false;
+    tableRows = [];
+  };
+
+  for (const line of lines) {
+    if (line.trim().startsWith('|') && line.includes('|')) {
+      inTable = true;
+      tableRows.push(line);
+    } else {
+      flushTable();
+      const formatted = line
+        .replace(/\*\*(.+?)\*\*/g, '<strong class="text-white font-bold">$1</strong>')
+        .replace(/^###\s+(.+)$/, '<div class="text-xs font-bold text-emerald-400 mt-2 mb-1">$1</div>')
+        .replace(/^-\s+(.+)$/, '<div class="pl-2">• $1</div>');
+      html += formatted ? `<div>${formatted}</div>` : '<div class="h-1.5"></div>';
+    }
+  }
+  flushTable();
+  return html;
+}
 
 function renderCoachChat() {
   const box = document.getElementById('coach-messages');
@@ -17,7 +66,7 @@ function renderCoachChat() {
   if (chatList.length === 0) {
     chatList.push({
       role: 'assistant',
-      text: `Привет! Это личный чат по программе «${plan?.title || 'SETLAB'}». Спрашивай о технике, восстановлении или попроси поменять упражнения прямо в этом плане.`,
+      text: `Привет! Это личный чат по программе «${plan?.title || 'SETLAB'}». Спрашивай о технике, восстановлении, питании или попроси поменять упражнения прямо в этом плане.`,
       hasPatch: false
     });
     saveState();
@@ -38,8 +87,8 @@ function renderCoachChat() {
     return `
       <div class="flex items-start gap-2.5 animate-msg">
         <div class="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-[10px] shrink-0 mt-0.5">AI</div>
-        <div class="bg-[#13161c] border border-zinc-800 text-zinc-100 text-xs leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-tl-sm max-w-[85%] space-y-2.5">
-          <div class="whitespace-pre-line">${msg.text}</div>
+        <div class="bg-[#13161c] border border-zinc-800 text-zinc-100 text-xs leading-relaxed px-3.5 py-2.5 rounded-2xl rounded-tl-sm max-w-[88%] min-w-0 space-y-2.5">
+          <div class="space-y-0.5">${formatChatMarkdown(msg.text)}</div>
           ${isLastWithPatch ? `
             <button onclick="applyCoachPlanPatch()" class="w-full py-2 px-3 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs">
               ✓ Применить изменения в этот план
@@ -118,7 +167,10 @@ async function sendCoachMessage() {
     const messagesPayload = [
       {
         role: 'system',
-        content: `Ты персональный фитнес-тренер SETLAB. Помни весь ход диалога по текущей программе "${plan.title}". Отвечай ТОЛЬКО валидным JSON без markdown: {"reply":"твой ответ на русском","updateDays":null}. Если ученик просит изменить, заменить, добавить или убрать упражнения/нагрузку в текущем плане, верни в "updateDays" обновлённый массив всех дней текущей недели в формате [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе оставь "updateDays":null. Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0, setsCount: 1), "plank" (weight: 0).
+        content: `Ты персональный фитнес-тренер и нутрициолог SETLAB. Помни весь ход диалога по текущей программе "${plan.title}".
+Отвечай ТОЛЬКО валидным JSON без обёртки markdown: {"reply":"твой ответ на русском","updateDays":null}.
+Внутри поля "reply" используй компактные Markdown-таблицы (| Колонка | Колонка |) всегда, когда ответ содержит структурированные данные (сравнения, расписания, программы, прогрессию весов, списки покупок, КБЖУ) и таблица сделает ответ нагляднее. Для обычных коротких ответов таблицы не нужны.
+Если ученик просит изменить, заменить, добавить или убрать упражнения/нагрузку в текущем плане, верни в "updateDays" обновлённый массив всех дней текущей недели в формате [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе оставь "updateDays":null. Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0, setsCount: 1), "plank" (weight: 0).
 Профиль ученика: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
 Активный план: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
 Текущие дни недели: ${JSON.stringify(compactDays)}.
