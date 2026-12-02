@@ -155,18 +155,19 @@ const initialPlans = JSON.parse(localStorage.getItem('setlab_plans'));
 const starterPlan = createStarterPlan();
 const savedProfile = { ...DEFAULT_PROFILE, ...(JSON.parse(localStorage.getItem('setlab_profile')) || {}) };
 const savedWeightLog = JSON.parse(localStorage.getItem('setlab_weight_log'));
+const savedCoachChats = JSON.parse(localStorage.getItem('setlab_coach_chats_by_plan'));
 
 const state = {
   onboarded: localStorage.getItem('setlab_onboarded') === 'true',
   profile: savedProfile,
-  plans: Array.isArray(initialPlans) && initialPlans.length > 0 ? initialPlans : [starterPlan],
+  plans: Array.isArray(initialPlans) ? initialPlans : [starterPlan],
   activePlanId: localStorage.getItem('setlab_active_plan_id') || starterPlan.id,
   activeWeek: Number(localStorage.getItem('setlab_active_week')) || 0,
   activeDay: Number(localStorage.getItem('setlab_active_day')) || 0,
   defaultRest: Number(localStorage.getItem('setlab_rest')) || 90,
   dailyGenerations: JSON.parse(localStorage.getItem('setlab_daily_gen')) || { date: '', count: 0 },
   workoutHistory: JSON.parse(localStorage.getItem('setlab_history')) || [],
-  coachChat: JSON.parse(localStorage.getItem('setlab_coach_chat')) || [],
+  coachChatsByPlan: (savedCoachChats && typeof savedCoachChats === 'object') ? savedCoachChats : {},
   weightLog: Array.isArray(savedWeightLog) ? savedWeightLog : []
 };
 
@@ -180,12 +181,12 @@ function saveState() {
   localStorage.setItem('setlab_rest', String(state.defaultRest));
   localStorage.setItem('setlab_daily_gen', JSON.stringify(state.dailyGenerations));
   localStorage.setItem('setlab_history', JSON.stringify(state.workoutHistory));
-  localStorage.setItem('setlab_coach_chat', JSON.stringify(state.coachChat));
+  localStorage.setItem('setlab_coach_chats_by_plan', JSON.stringify(state.coachChatsByPlan));
   localStorage.setItem('setlab_weight_log', JSON.stringify(state.weightLog));
 }
 
 function getActivePlan() {
-  return state.plans.find(p => p.id === state.activePlanId) || state.plans[0];
+  return state.plans.find(p => p.id === state.activePlanId) || state.plans[0] || null;
 }
 
 function getCurrentExercises() {
@@ -193,4 +194,13 @@ function getCurrentExercises() {
   const week = plan?.weeks?.[state.activeWeek] || plan?.weeks?.[0];
   const day = week?.days?.[state.activeDay] || week?.days?.[0];
   return day?.exercises || [];
+}
+
+function getActivePlanChat() {
+  const plan = getActivePlan();
+  const key = plan?.id || 'default';
+  if (!Array.isArray(state.coachChatsByPlan[key])) {
+    state.coachChatsByPlan[key] = [];
+  }
+  return state.coachChatsByPlan[key];
 }

@@ -48,6 +48,7 @@ let obDraft = JSON.parse(JSON.stringify(state.profile));
 let todayFocusInput = 'Всё тело, 45 минут';
 let generatedPreviewPlan = null;
 let previewDayIdx = 0;
+let previewSwappingKey = null;
 
 const STEP_FLOW_PLAN = [
   'mode', 'experience', 'fitness', 'goals', 'body', 'lifestyle',
@@ -64,6 +65,7 @@ function openOnboarding(canCancel = false, startStep = 'mode') {
   obCurrentStep = startStep;
   generatedPreviewPlan = null;
   previewDayIdx = 0;
+  previewSwappingKey = null;
 
   document.getElementById('onboarding-screen').classList.remove('hidden');
   document.getElementById('main-app').classList.add('hidden');
@@ -662,6 +664,7 @@ function renderObStep(step, animate = true) {
     return;
   }
 
+  // 15. Итоговый шаблон плана с предпросмотром техники и заменой любого упражнения
   if (step === 'result_preview' && generatedPreviewPlan) {
     const week1 = generatedPreviewPlan.weeks[0];
     const selectedDay = week1.days[previewDayIdx] || week1.days[0];
@@ -693,39 +696,43 @@ function renderObStep(step, animate = true) {
             </div>
 
             <div class="flex items-center justify-between text-[11px] text-zinc-400 px-0.5">
-              <span>День ${previewDayIdx + 1} · ${selectedDay.focus}</span>
+              <span>Нажми на упражнение для техники, «↻» — заменить</span>
               <span>${selectedDay.exercises.length} упр.</span>
             </div>
 
-            <div class="space-y-2 max-h-48 overflow-y-auto no-scrollbar">
-              ${selectedDay.exercises.map(ex => {
+            <div class="space-y-2 max-h-52 overflow-y-auto no-scrollbar">
+              ${selectedDay.exercises.map((ex, exIdx) => {
                 const exType = detectExerciseType(ex.name, ex.type);
                 const vis = getExerciseVisual(ex.name, ex.enName, exType);
                 const setsCount = ex.sets.length;
                 const reps = ex.sets[0]?.reps || 10;
                 const weight = ex.sets[0]?.weight ?? 0;
+                const swapKey = `${previewDayIdx}_${exIdx}`;
+                const isSwapping = previewSwappingKey === swapKey;
+
                 const subInfo = exType === 'cardio'
                   ? `${reps} мин · кардио`
                   : exType === 'plank'
                     ? `${reps} сек · удержание`
-                    : (exType === 'bodyweight' || weight === 0 ? `Свой вес · отдых ${state.defaultRest}с` : `Отдых ${state.defaultRest}с · ${weight} кг`);
-                const badgeInfo = exType === 'cardio'
-                  ? `${setsCount} × ${reps} мин`
-                  : exType === 'plank'
-                    ? `${setsCount} × ${reps} сек`
-                    : `${setsCount} × ${reps}`;
+                    : (exType === 'bodyweight' || weight === 0 ? `Свой вес · ${setsCount} × ${reps}` : `${weight} кг · ${setsCount} × ${reps}`);
+
                 return `
-                  <div class="flex items-center justify-between gap-2.5 p-2 rounded-xl bg-zinc-900/90 border border-zinc-800/80">
-                    <div class="flex items-center gap-2.5 min-w-0">
-                      <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-lg object-cover bg-zinc-800 shrink-0" />
+                  <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-zinc-900/90 border ${isSwapping ? 'border-emerald-500/50' : 'border-zinc-800/80'}">
+                    <div onclick="openPreviewExerciseDetails(${previewDayIdx}, ${exIdx})" class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                      <div class="relative shrink-0">
+                        <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-lg object-cover bg-zinc-800" />
+                        <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-zinc-950 border border-zinc-700 text-[9px] flex items-center justify-center text-emerald-400">▶</span>
+                      </div>
                       <div class="min-w-0">
                         <div class="text-xs font-bold text-white truncate">${ex.name}</div>
-                        <div class="text-[10px] text-zinc-400">${subInfo}</div>
+                        <div class="text-[10px] text-zinc-400">${isSwapping ? 'Подбираю аналог...' : subInfo}</div>
                       </div>
                     </div>
-                    <span class="shrink-0 text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold">
-                      ${badgeInfo}
-                    </span>
+                    <button onclick="swapPreviewExercise(${previewDayIdx}, ${exIdx})" ${isSwapping ? 'disabled' : ''}
+                      title="Заменить упражнение"
+                      class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-xs text-zinc-200 font-bold">
+                      <span class="inline-block ${isSwapping ? 'animate-spin text-emerald-400' : ''}">↻</span>
+                    </button>
                   </div>
                 `;
               }).join('')}
@@ -743,6 +750,83 @@ function renderObStep(step, animate = true) {
         </div>
       </div>
     `;
+  }
+}
+
+function openPreviewExerciseDetails(dIdx, exIdx) {
+  if (!generatedPreviewPlan) return;
+  const ex = generatedPreviewPlan.weeks[0]?.days?.[dIdx]?.exercises?.[exIdx];
+  if (!ex) return;
+  openCustomExerciseDetailsModal({
+    name: ex.name,
+    enName: ex.enName,
+    type: ex.type,
+    muscle: ex.muscle
+  });
+}
+
+async function swapPreviewExercise(dIdx, exIdx) {
+  if (!generatedPreviewPlan || previewSwappingKey) return;
+  const dayObj = generatedPreviewPlan.weeks[0]?.days?.[dIdx];
+  const ex = dayObj?.exercises?.[exIdx];
+  if (!ex) return;
+
+  previewSwappingKey = `${dIdx}_${exIdx}`;
+  renderObStep('result_preview', false);
+  haptic('light');
+
+  const otherNames = dayObj.exercises.filter((_, i) => i !== exIdx).map(e => e.name);
+  const goalNames = obDraft.goals.map(id => GOAL_ITEMS.find(g => g.id === id)?.label || id).join(', ');
+
+  try {
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: 'Ты персональный тренер. Замени указанное упражнение в шаблоне плана на оптимальный аналог под цели ученика и его инвентарь. Отвечай ТОЛЬКО валидным JSON: {"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":20,"reps":10,"setsCount":3}. Поле "type": "weighted", "bodyweight" (weight: 0), "cardio" (weight: 0), "plank" (weight: 0).'
+      },
+      {
+        role: 'user',
+        content: `Цели: ${goalNames}. День: "${dayObj.focus}". Заменить: "${ex.name}" (${ex.muscle}). Остальные упражнения дня: ${otherNames.join(', ') || 'нет'}. Инвентарь: ${obDraft.equipment.join(', ')}. Травмы: ${obDraft.injuries || 'нет'}.`
+      }
+    ], 0.45);
+
+    if (parsed?.name) {
+      const exType = detectExerciseType(parsed.name, parsed.type);
+      const baseW = exType === 'weighted' ? Math.max(Number(parsed.weight) || 0, 0) : 0;
+      const baseR = Number(parsed.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
+      const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(parsed.setsCount) || 3, 2), 5);
+
+      // Обновляем упражнение во всех неделях сгенерированного плана
+      generatedPreviewPlan.weeks.forEach((w, wIdx) => {
+        const weekNum = wIdx + 1;
+        const targetEx = w.days[dIdx]?.exercises?.[exIdx];
+        if (!targetEx) return;
+        const progW = (exType === 'weighted' && baseW > 0)
+          ? (weekNum === 1 ? baseW : Math.round((baseW * (1 + (weekNum - 1) * 0.03)) * 2) / 2)
+          : 0;
+        const progR = weekNum === 4 ? baseR : (exType === 'cardio' ? baseR + (weekNum - 1) * 2 : baseR + (weekNum - 1));
+        const label = exType === 'cardio'
+          ? `Кардио: ${progR} мин`
+          : exType === 'plank'
+            ? `Удержание: ${progR} сек`
+            : (exType === 'bodyweight' || progW === 0 ? `Свой вес × ${progR}` : `План: ${progW} кг × ${progR}`);
+
+        targetEx.name = String(parsed.name);
+        targetEx.enName = String(parsed.enName || '');
+        targetEx.type = exType;
+        targetEx.muscle = sanitizeMuscleLabel(parsed.muscle || targetEx.muscle);
+        targetEx.lastResult = generatedPreviewPlan.weeksCount > 1 ? `Нед ${weekNum} · ${label}` : label;
+        targetEx.sets = Array.from({ length: baseSets }, () => ({ weight: progW, reps: progR, done: false, rpe: 'good' }));
+      });
+
+      saveState();
+      haptic('medium');
+    }
+  } catch (e) {
+    // Игнорируем ошибку сети, оставляем прежнее упражнение
+  } finally {
+    previewSwappingKey = null;
+    renderObStep('result_preview', false);
   }
 }
 
@@ -1048,7 +1132,6 @@ async function runPlanGeneration() {
       state.dailyGenerations.count += 1;
     }
 
-    // Фиксируем стартовый вес в журнале замеров
     const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     if (!state.weightLog.some(w => w.date === todayIso)) {
       state.weightLog.push({ date: todayIso, weight: obDraft.weight, condition: 'fasted' });

@@ -549,7 +549,7 @@ function selectDay(idx) {
   haptic('light');
 }
 
-// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (ПОЛНЫЙ КАТАЛОГ ~900+ УПРАЖНЕНИЙ) =================
+// ================= МОДАЛКА ДОБАВЛЕНИЯ УПРАЖНЕНИЯ (ПРОСМОТР ПО КЛИКУ, ДОБАВЛЕНИЕ ПО "+") =================
 let selectedCatalogCategory = 'Все';
 let currentCatalogRenderedItems = [];
 const CATALOG_CATEGORIES = ['Все', 'Грудь', 'Спина', 'Ноги', 'Плечи', 'Руки', 'Пресс и Кардио'];
@@ -606,17 +606,22 @@ function renderExerciseCatalogModal() {
           : `${item.muscle} · ~${item.weight} кг × ${item.reps}`);
 
     return `
-      <div onclick="addRenderedCatalogExercise(${renderIdx})"
-        class="p-2.5 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-zinc-800 flex items-center justify-between gap-2.5 cursor-pointer transition">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-xl object-cover bg-zinc-800 shrink-0" />
+      <div class="p-2.5 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2.5 transition">
+        <div onclick="previewCatalogExercise(${renderIdx})" class="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+          <div class="relative shrink-0">
+            <img src="${vis.img1}" alt="" class="w-11 h-11 rounded-xl object-cover bg-zinc-800" />
+            <span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-zinc-950 border border-zinc-700 text-[9px] flex items-center justify-center text-emerald-400">▶</span>
+          </div>
           <div class="min-w-0">
             <div class="text-xs font-bold text-white truncate">${item.name}</div>
             <div class="text-[10px] text-zinc-400 mt-0.5 truncate">${meta}</div>
             ${item.enName ? `<div class="text-[9px] text-zinc-500 truncate">${item.enName}</div>` : ''}
           </div>
         </div>
-        <span class="shrink-0 w-7 h-7 rounded-xl bg-emerald-500/15 text-emerald-400 font-bold text-sm flex items-center justify-center">+</span>
+        <button onclick="addRenderedCatalogExercise(${renderIdx})" title="Добавить в тренировку"
+          class="shrink-0 w-9 h-9 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-zinc-950 font-black text-base flex items-center justify-center transition">
+          +
+        </button>
       </div>
     `;
   }).join('');
@@ -632,6 +637,12 @@ function renderExerciseCatalogModal() {
   }
 
   listBox.innerHTML = html || '<div class="text-xs text-zinc-500 text-center py-6">Ничего не найдено</div>';
+}
+
+function previewCatalogExercise(renderIdx) {
+  const item = currentCatalogRenderedItems[renderIdx];
+  if (!item) return;
+  openCustomExerciseDetailsModal(item);
 }
 
 function addRenderedCatalogExercise(renderIdx) {
@@ -746,15 +757,14 @@ async function suggestExerciseWithAI() {
 // ================= МОДАЛКА ТЕХНИКИ, ВИДЕО И ПОЛНОЭКРАННОГО ЗУМА ФОТО =================
 let activeModalVisual = null;
 
-function openExerciseModal(exIdx) {
-  const ex = getCurrentExercises()[exIdx];
-  if (!ex) return;
-  const exType = detectExerciseType(ex.name, ex.type);
-  const vis = getExerciseVisual(ex.name, ex.enName, exType);
-  activeModalVisual = { ...vis, title: ex.name };
+function openCustomExerciseDetailsModal(exObj) {
+  if (!exObj) return;
+  const exType = detectExerciseType(exObj.name, exObj.type);
+  const vis = getExerciseVisual(exObj.name, exObj.enName, exType);
+  activeModalVisual = { ...vis, title: exObj.name };
 
-  document.getElementById('modal-ex-muscle').textContent = sanitizeMuscleLabel(ex.muscle);
-  document.getElementById('modal-ex-title').textContent = ex.name;
+  document.getElementById('modal-ex-muscle').textContent = sanitizeMuscleLabel(exObj.muscle);
+  document.getElementById('modal-ex-title').textContent = exObj.name;
   document.getElementById('modal-ex-img-1').src = vis.img1;
   document.getElementById('modal-ex-img-2').src = vis.img2;
   document.getElementById('modal-ex-video-link').href = vis.videoSearchUrl;
@@ -776,6 +786,12 @@ function openExerciseModal(exIdx) {
 
   document.getElementById('exercise-modal').classList.remove('hidden');
   haptic('light');
+}
+
+function openExerciseModal(exIdx) {
+  const ex = getCurrentExercises()[exIdx];
+  if (!ex) return;
+  openCustomExerciseDetailsModal(ex);
 }
 
 function closeExerciseModal() {
@@ -1588,6 +1604,7 @@ function getPlanProgressStats(plan) {
 
 function openCycleCompleteModal() {
   const plan = getActivePlan();
+  if (!plan) return;
   const stats = getPlanProgressStats(plan);
   const wAnalytics = calcWeightAnalytics();
 
@@ -1875,7 +1892,7 @@ function updateTimerUI() {
   document.getElementById('timer-display').textContent = `${m}:${s}`;
 }
 
-// ================= УПРАВЛЕНИЕ ПЛАНАМИ, ИСТОРИЯ И ПРОФИЛЬ =================
+// ================= УПРАВЛЕНИЕ ПЛАНАМИ, УДАЛЕНИЕ ПОСЛЕДНЕГО И СБРОС АККАУНТА =================
 function switchActivePlan(planId) {
   state.activePlanId = planId;
   state.activeWeek = 0;
@@ -1888,8 +1905,19 @@ function switchActivePlan(planId) {
 }
 
 function deletePlan(planId) {
-  if (state.plans.length <= 1) return;
   state.plans = state.plans.filter(p => p.id !== planId);
+  delete state.coachChatsByPlan[planId];
+
+  if (state.plans.length === 0) {
+    state.activePlanId = '';
+    state.activeWeek = 0;
+    state.activeDay = 0;
+    saveState();
+    haptic('medium');
+    openOnboarding(false, 'mode');
+    return;
+  }
+
   if (state.activePlanId === planId) {
     state.activePlanId = state.plans[0].id;
     state.activeWeek = 0;
@@ -1898,6 +1926,27 @@ function deletePlan(planId) {
   saveState();
   renderAll();
   haptic('light');
+}
+
+function resetFullAccount() {
+  const confirmed = confirm('Точно сбросить весь аккаунт, планы, историю веса и переписку с тренером? Вы начнёте с чистого листа.');
+  if (!confirmed) return;
+
+  localStorage.removeItem('setlab_onboarded');
+  localStorage.removeItem('setlab_profile');
+  localStorage.removeItem('setlab_plans');
+  localStorage.removeItem('setlab_active_plan_id');
+  localStorage.removeItem('setlab_active_week');
+  localStorage.removeItem('setlab_active_day');
+  localStorage.removeItem('setlab_rest');
+  localStorage.removeItem('setlab_daily_gen');
+  localStorage.removeItem('setlab_history');
+  localStorage.removeItem('setlab_coach_chat');
+  localStorage.removeItem('setlab_coach_chats_by_plan');
+  localStorage.removeItem('setlab_weight_log');
+
+  haptic('success');
+  location.reload();
 }
 
 function renderSettings() {
@@ -1924,9 +1973,7 @@ function renderSettings() {
             ${p.weeksCount > 1 ? `${p.weeksCount} нед.` : 'Разовая'} · Создан ${p.createdAt || 'сегодня'}
           </div>
         </div>
-        ${state.plans.length > 1 ? `
-          <button onclick="deletePlan('${p.id}')" class="text-xs text-zinc-500 hover:text-rose-400 px-2 py-1">✕</button>
-        ` : ''}
+        <button onclick="deletePlan('${p.id}')" title="Удалить программу" class="text-xs text-zinc-500 hover:text-rose-400 px-2 py-1">✕</button>
       </div>
     `;
   }).join('');
@@ -1996,6 +2043,10 @@ function switchTab(tab) {
 }
 
 function renderAll() {
+  if (!state.plans || state.plans.length === 0) {
+    openOnboarding(false, 'mode');
+    return;
+  }
   renderMorningWeightBanner();
   syncCalendarAndAutoSkip();
   renderPlanNavigation();
@@ -2003,7 +2054,7 @@ function renderAll() {
   renderSettings();
 }
 
-if (!state.onboarded) {
+if (!state.onboarded || !state.plans || state.plans.length === 0) {
   openOnboarding(false, 'mode');
 } else {
   renderAll();
