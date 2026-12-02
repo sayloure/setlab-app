@@ -1252,6 +1252,19 @@ function renderBottomWorkoutFooter(dayObj) {
 function reopenCompletedDay() {
   const dayObj = getCurrentDayObj();
   if (!dayObj) return;
+
+  // Удаляем соответствующую запись из журнала тренировок, чтобы не дублировались сожжённые калории
+  const plan = getActivePlan();
+  const expectedDayTitle = `Нед ${state.activeWeek + 1} · ${dayObj.dayName} (${dayObj.focus})`;
+  if (dayObj.summary?.historyId) {
+    state.workoutHistory = state.workoutHistory.filter(h => h.id !== dayObj.summary.historyId);
+  } else if (dayObj.summary?.date) {
+    const idxToRemove = state.workoutHistory.findIndex(
+      h => h.date === dayObj.summary.date && h.dayTitle === expectedDayTitle && h.planTitle === plan?.title
+    );
+    if (idxToRemove !== -1) state.workoutHistory.splice(idxToRemove, 1);
+  }
+
   dayObj.completed = false;
   dayObj.skipped = false;
   dayObj.skipReason = '';
@@ -1412,6 +1425,7 @@ async function completeWorkoutAndProgress(useAI) {
   const dateStr = new Date().toLocaleDateString('ru-RU');
   const userNote = document.getElementById('finish-note-input')?.value.trim() || '';
   const dislikedList = Array.from(dislikedExercisesSet);
+  const histId = `hist_${Date.now()}`;
 
   currentDay.sessionTimer = {
     isRunning: false,
@@ -1441,6 +1455,7 @@ async function completeWorkoutAndProgress(useAI) {
 
   currentDay.completed = true;
   currentDay.summary = {
+    historyId: histId,
     date: dateStr,
     doneSets: metrics.doneSets,
     tonnage: metrics.tonnage,
@@ -1451,7 +1466,7 @@ async function completeWorkoutAndProgress(useAI) {
   };
 
   state.workoutHistory.unshift({
-    id: `hist_${Date.now()}`,
+    id: histId,
     date: dateStr,
     planTitle: plan.title,
     dayTitle: `Нед ${state.activeWeek + 1} · ${currentDay.dayName} (${currentDay.focus})`,
@@ -1855,6 +1870,13 @@ function closeHistoryDetailModal() {
   document.getElementById('history-detail-modal').classList.add('hidden');
 }
 
+function deleteHistoryItem(histIdx) {
+  state.workoutHistory.splice(histIdx, 1);
+  saveState();
+  renderAll();
+  haptic('light');
+}
+
 // ================= ТАЙМЕР ОТДЫХА МЕЖДУ ПОДХОДАМИ =================
 let timerInterval = null;
 let secondsLeft = 0;
@@ -1997,7 +2019,7 @@ function renderSettings() {
           <span class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-800 text-emerald-400 font-semibold">
             ${rpeLabels[h.rpe] || 'Норм'}
           </span>
-          <span class="text-zinc-500 text-xs">›</span>
+          <button onclick="event.stopPropagation(); deleteHistoryItem(${idx})" title="Удалить запись" class="text-xs text-zinc-500 hover:text-rose-400 px-1.5 py-0.5">✕</button>
         </div>
       </div>
     `).join('');
@@ -2058,6 +2080,7 @@ function renderAll() {
   renderPlanNavigation();
   renderExercises();
   renderSettings();
+  if (typeof renderNutritionTab === 'function') renderNutritionTab();
 }
 
 if (!state.onboarded || !state.plans || state.plans.length === 0) {

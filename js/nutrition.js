@@ -120,7 +120,6 @@ function renderNutritionTab() {
     { calories: 0, protein: 0, fat: 0, carbs: 0 }
   );
 
-  // Суточная цель стабильна (тренировки уже учтены в коэффициенте активности)
   const burnedKcal = getTodayWorkoutBurnedKcal(selectedNutritionDate);
   const effectiveGoalKcal = targets.calories;
   const remainingKcal = effectiveGoalKcal - Math.round(totals.calories);
@@ -154,7 +153,7 @@ function renderNutritionTab() {
           <div class="text-[10px] text-zinc-500">Остаток</div>
         </div>
       </div>
-      ${burnedKcal > 0 ? `<div class="text-[10px] text-center text-zinc-400">🔥 Сожжено на тренировке: ~${burnedKcal} ккал (уже учтено в суточной норме)</div>` : ''}
+      ${burnedKcal > 0 ? `<div class="text-[10px] text-center text-zinc-400">🔥 Расход на тренировке: ~${burnedKcal} ккал (для справки, к норме не прибавляется)</div>` : ''}
     `;
   }
 
@@ -290,7 +289,7 @@ async function submitFoodHintAndAnalyze() {
   await processFoodBase64Photo(base64Url, hintText);
 }
 
-// ================= ВСТРОЕННАЯ КАМЕРА (getUserMedia) =================
+// ================= ВСТРОЕННАЯ КАМЕРА (getUserMedia, фикс чёрного экрана в WebView) =================
 async function openLiveCamera() {
   stopLiveCamera();
   const statusEl = document.getElementById('food-scan-status');
@@ -304,18 +303,34 @@ async function openLiveCamera() {
     statusEl.className = 'text-[11px] text-center text-zinc-400 min-h-[14px]';
     statusEl.textContent = 'Запускаю камеру...';
 
-    liveCameraStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false
-    });
+    try {
+      liveCameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' },
+        audio: false
+      });
+    } catch (e) {
+      liveCameraStream = await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false
+      });
+    }
 
+    const wrap = document.getElementById('live-camera-wrap');
     const videoEl = document.getElementById('live-camera-video');
-    videoEl.srcObject = liveCameraStream;
     document.getElementById('food-preview-img-wrap').classList.add('hidden');
-    document.getElementById('live-camera-wrap').classList.remove('hidden');
+
+    // Сначала показываем контейнер, затем привязываем поток и явно запускаем play()
+    wrap.classList.remove('hidden');
+    videoEl.setAttribute('playsinline', '');
+    videoEl.setAttribute('webkit-playsinline', '');
+    videoEl.muted = true;
+    videoEl.srcObject = liveCameraStream;
+
+    await videoEl.play();
     statusEl.textContent = '';
     haptic('light');
   } catch (err) {
+    stopLiveCamera();
     statusEl.textContent = '';
     document.getElementById('food-camera-input').click();
   }
@@ -327,14 +342,24 @@ function stopLiveCamera() {
     liveCameraStream = null;
   }
   const videoEl = document.getElementById('live-camera-video');
-  if (videoEl) videoEl.srcObject = null;
+  if (videoEl) {
+    videoEl.pause();
+    videoEl.srcObject = null;
+  }
   const wrap = document.getElementById('live-camera-wrap');
   if (wrap) wrap.classList.add('hidden');
 }
 
 async function captureLiveCameraPhoto() {
   const videoEl = document.getElementById('live-camera-video');
-  if (!videoEl || !videoEl.videoWidth) return;
+  if (!videoEl || !videoEl.videoWidth) {
+    const statusEl = document.getElementById('food-scan-status');
+    if (statusEl) {
+      statusEl.className = 'text-[11px] text-center text-amber-400 min-h-[14px]';
+      statusEl.textContent = 'Камера ещё не готова — подожди секунду или выбери фото из галереи.';
+    }
+    return;
+  }
 
   const maxSide = 800;
   let w = videoEl.videoWidth;
