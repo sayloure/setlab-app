@@ -1,10 +1,14 @@
 // Клиент для обращения к Cloudflare Worker (текст + Vision распознавание фото блюд)
 const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
 
-async function callAI(messages, temperature = 0.4, customModel = null) {
-  const payload = { messages, temperature };
-  if (customModel) payload.model = customModel;
+const FAST_MODELS_CHAIN = [
+  'nvidia/nemotron-3.5-super-vl:free',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
+  'openrouter/free'
+];
 
+async function requestSingleModel(messages, temperature, model) {
+  const payload = { messages, temperature, model };
   const response = await fetch(WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -23,6 +27,20 @@ async function callAI(messages, temperature = 0.4, customModel = null) {
     throw new Error('ИИ вернул некорректный формат ответа');
   }
   return JSON.parse(jsonMatch[0]);
+}
+
+async function callAI(messages, temperature = 0.4, customModel = null) {
+  const modelsToTry = customModel ? [customModel, ...FAST_MODELS_CHAIN] : FAST_MODELS_CHAIN;
+  let lastError = null;
+
+  for (const model of modelsToTry) {
+    try {
+      return await requestSingleModel(messages, temperature, model);
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error('Все модели временно недоступны');
 }
 
 async function analyzeFoodImageAI(base64DataUrl, userHint = '') {
@@ -44,9 +62,5 @@ ${userHint ? `Уточнение от пользователя (учти в пе
     }
   ];
 
-  try {
-    return await callAI(messages, 0.1);
-  } catch (firstErr) {
-    return await callAI(messages, 0.1, 'google/gemma-3-27b-it:free');
-  }
+  return await callAI(messages, 0.1);
 }
