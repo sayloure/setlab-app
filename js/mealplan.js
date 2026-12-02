@@ -1,8 +1,9 @@
-// Модуль плана питания на неделю (опрос с кол-вом человек + умный свой запрос + полноэкранный просмотр)
+// Модуль плана питания на неделю: реальный календарь, замена блюд ИИ, кнопка "Съел" и сброс плана
 
 let mealPlanModalMode = null; // 'survey' | 'custom' | 'view'
 let mealPlanViewTab = 'menu'; // 'menu' | 'shop'
 let mealPlanSelectedDayIdx = 0;
+let mealSwapTarget = null; // { dayIdx, mealIdx }
 
 const mealPlanSurveyDraft = {
   store: 'Пятёрочка',
@@ -12,6 +13,84 @@ const mealPlanSurveyDraft = {
   cooking: 'Просто и быстро (до 20 мин)',
   notes: ''
 };
+
+function mpGetTodayIso() {
+  if (typeof getTodayIsoDate === 'function') return getTodayIsoDate();
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+function getMealPlanDayInfo(mp, dayIdx) {
+  const baseIso = mp?.startDate || mpGetTodayIso();
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + dayIdx);
+  const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  const shortDate = `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const dayShort = dayNames[dt.getDay()];
+  return { iso, shortDate, dayShort, isToday: iso === mpGetTodayIso() };
+}
+
+function mapMealTimeToSectionId(timeStr) {
+  const t = String(timeStr || '').toLowerCase();
+  if (t.includes('завтрак')) return 'breakfast';
+  if (t.includes('обед')) return 'lunch';
+  if (t.includes('ужин')) return 'dinner';
+  return 'snack';
+}
+
+function isPlanMealLogged(dateIso, dayIdx, mealIdx) {
+  const key = `mp_${dateIso}_${dayIdx}_${mealIdx}`;
+  const entries = (state.nutritionLog || {})[dateIso] || [];
+  return entries.some(e => e.planMealKey === key);
+}
+
+function toggleLogPlanMeal(dayIdx, mealIdx) {
+  const mp = state.mealPlan;
+  const meal = mp?.days?.[dayIdx]?.meals?.[mealIdx];
+  if (!meal) return;
+
+  const dayInfo = getMealPlanDayInfo(mp, dayIdx);
+  const key = `mp_${dayInfo.iso}_${dayIdx}_${mealIdx}`;
+
+  if (!state.nutritionLog || typeof state.nutritionLog !== 'object') state.nutritionLog = {};
+  if (!Array.isArray(state.nutritionLog[dayInfo.iso])) state.nutritionLog[dayInfo.iso] = [];
+
+  const entries = state.nutritionLog[dayInfo.iso];
+  const existingIdx = entries.findIndex(e => e.planMealKey === key);
+
+  if (existingIdx !== -1) {
+    entries.splice(existingIdx, 1);
+    haptic('light');
+  } else {
+    entries.unshift({
+      id: `food_${Date.now()}`,
+      planMealKey: key,
+      mealType: mapMealTimeToSectionId(meal.time),
+      dishName: String(meal.name || 'Блюдо из плана'),
+      weightGrams: 0,
+      calories: Math.round(Number(meal.kcal) || 0),
+      protein: Math.round(Number(meal.p) || 0),
+      fat: Math.round(Number(meal.f) || 0),
+      carbs: Math.round(Number(meal.c) || 0),
+      photoThumb: ''
+    });
+    haptic('success');
+  }
+
+  saveState();
+  renderMealPlanModal();
+  if (typeof renderNutritionTab === 'function') renderNutritionTab();
+}
+
+function resetMealPlan() {
+  if (!confirm('Сбросить текущий план питания и список покупок?')) return;
+  state.mealPlan = null;
+  saveState();
+  closeMealPlanModal();
+  renderMealPlanCard();
+  haptic('medium');
+}
 
 function renderMealPlanCard() {
   const card = document.getElementById('nutr-mealplan-card');
@@ -59,14 +138,18 @@ function renderMealPlanCard() {
 
     ${mp.summary ? `<div class="text-[11px] text-zinc-300 leading-snug bg-zinc-950 border border-zinc-800/90 rounded-xl p-2.5">${mp.summary}</div>` : ''}
 
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-1.5">
       <button onclick="openMealPlanModal('view')"
         class="flex-1 py-2.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold active:scale-95 transition">
         Открыть план ${totalShopItems ? `(покупки ${checkedShopItems}/${totalShopItems})` : ''}
       </button>
-      <button onclick="openMealPlanModal('survey')" title="Пересобрать план"
+      <button onclick="openMealPlanModal('survey')" title="Редактировать план"
         class="py-2.5 px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs font-bold">
-        ↻
+        ✎
+      </button>
+      <button onclick="resetMealPlan()" title="Сбросить план"
+        class="py-2.5 px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-rose-400 text-xs font-bold">
+        🗑
       </button>
     </div>
   `;
@@ -74,6 +157,18 @@ function renderMealPlanCard() {
 
 function openMealPlanModal(mode) {
   mealPlanModalMode = mode;
+  mealSwapTarget = null;
+
+  if (mode === 'view' && state.mealPlan) {
+    if (!state.mealPlan.startDate) {
+      state.mealPlan.startDate = mpGetTodayIso();
+      saveState();
+    }
+    const days = state.mealPlan.days || [];
+    const todayIdx = days.findIndex((_, idx) => getMealPlanDayInfo(state.mealPlan, idx).isToday);
+    mealPlanSelectedDayIdx = todayIdx !== -1 ? todayIdx : 0;
+  }
+
   const modal = document.getElementById('mealplan-modal');
   if (!modal) return;
   modal.classList.remove('hidden');
@@ -87,8 +182,78 @@ function closeMealPlanModal() {
   if (modal) modal.classList.add('hidden');
   document.body.style.overflow = '';
   mealPlanModalMode = null;
+  mealSwapTarget = null;
   renderMealPlanCard();
   haptic('light');
+}
+
+function openMealSwapModal(dayIdx, mealIdx) {
+  mealSwapTarget = { dayIdx, mealIdx };
+  renderMealPlanModal();
+  haptic('light');
+}
+
+function closeMealSwapModal() {
+  mealSwapTarget = null;
+  renderMealPlanModal();
+  haptic('light');
+}
+
+async function confirmMealSwap() {
+  if (!mealSwapTarget || !state.mealPlan) return;
+  const { dayIdx, mealIdx } = mealSwapTarget;
+  const dayObj = state.mealPlan.days?.[dayIdx];
+  const oldMeal = dayObj?.meals?.[mealIdx];
+  if (!oldMeal) return;
+
+  const wish = document.getElementById('mp-swap-wish')?.value?.trim() || '';
+  const btn = document.getElementById('mp-swap-confirm-btn');
+  const statusEl = document.getElementById('mp-swap-status');
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ ИИ подбирает замену...';
+  }
+  if (statusEl) statusEl.textContent = '';
+
+  try {
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: `Ты спортивный нутрициолог. Замени одно блюдо в плане питания на другое с близкой калорийностью и БЖУ, из обычных продуктов магазина "${state.mealPlan.store || 'любого супермаркета'}".
+Отвечай ТОЛЬКО валидным JSON без markdown:
+{"time":"${oldMeal.time || 'Приём пищи'}","name":"Название нового блюда","grams":"состав и вес в граммах","kcal":${oldMeal.kcal || 500},"p":${oldMeal.p || 30},"f":${oldMeal.f || 15},"c":${oldMeal.c || 50}}`
+      },
+      {
+        role: 'user',
+        content: `Нужно заменить блюдо "${oldMeal.name}" (${oldMeal.time}, ~${oldMeal.kcal} ккал, Б:${oldMeal.p} Ж:${oldMeal.f} У:${oldMeal.c}). Пожелание пользователя: ${wish || 'нет особых пожеланий, просто предложи другой вкусный вариант'}.`
+      }
+    ], 0.6, null, { maxTokens: 500, reasoningEffort: 'none' });
+
+    if (!parsed?.name) throw new Error('Не удалось подобрать замену');
+
+    dayObj.meals[mealIdx] = {
+      time: String(parsed.time || oldMeal.time || 'Приём пищи'),
+      name: String(parsed.name),
+      grams: String(parsed.grams || ''),
+      kcal: Math.round(Number(parsed.kcal) || oldMeal.kcal || 0),
+      p: Math.round(Number(parsed.p) || oldMeal.p || 0),
+      f: Math.round(Number(parsed.f) || oldMeal.f || 0),
+      c: Math.round(Number(parsed.c) || oldMeal.c || 0)
+    };
+
+    dayObj.totalKcal = dayObj.meals.reduce((s, m) => s + (Number(m.kcal) || 0), 0);
+    saveState();
+    mealSwapTarget = null;
+    renderMealPlanModal();
+    haptic('success');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `Ошибка: ${err.message}`;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '✨ Попробовать снова';
+    }
+  }
 }
 
 function setMealSurveyField(field, value) {
@@ -212,7 +377,7 @@ function renderMealPlanModal() {
     `;
   }
 
-  // 2. РЕЖИМ СВОЕГО ЗАПРОСА (С БАЗОЙ И ШАБЛОНАМИ)
+  // 2. РЕЖИМ СВОЕГО ЗАПРОСА
   if (mealPlanModalMode === 'custom') {
     const targets = typeof calculateDailyMacroTargets === 'function'
       ? calculateDailyMacroTargets()
@@ -262,11 +427,12 @@ function renderMealPlanModal() {
     `;
   }
 
-  // 3. ПРОСМОТР ГОТОВОГО ПЛАНА
+  // 3. ПРОСМОТР ГОТОВОГО ПЛАНА С РЕАЛЬНЫМ КАЛЕНДАРЁМ
   if (mealPlanModalMode === 'view' && state.mealPlan) {
     const mp = state.mealPlan;
     const days = mp.days || [];
     const activeDay = days[mealPlanSelectedDayIdx] || days[0];
+    const activeDayInfo = getMealPlanDayInfo(mp, mealPlanSelectedDayIdx);
 
     bodyHtml = `
       <div class="space-y-3.5 pb-10">
@@ -281,7 +447,7 @@ function renderMealPlanModal() {
 
         <div class="grid grid-cols-2 rounded-xl bg-[#13161c] border border-zinc-800 p-1 text-xs font-bold">
           <button onclick="setMealPlanViewTab('menu')" class="py-2 rounded-lg transition ${mealPlanViewTab === 'menu' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">
-            🍽️ Меню (Пн–Вс)
+            🍽️ Меню (${days.length} дн.)
           </button>
           <button onclick="setMealPlanViewTab('shop')" class="py-2 rounded-lg transition ${mealPlanViewTab === 'shop' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">
             🛒 Покупки (${(mp.shoppingList || []).length})
@@ -289,39 +455,70 @@ function renderMealPlanModal() {
         </div>
 
         ${mealPlanViewTab === 'menu' ? `
-          <div class="grid grid-cols-7 gap-1">
-            ${days.map((d, idx) => `
-              <button onclick="selectMealPlanDay(${idx})"
-                class="py-2 rounded-xl text-center border transition ${
-                  idx === mealPlanSelectedDayIdx
-                    ? 'bg-emerald-500 text-zinc-950 border-emerald-500 font-black'
-                    : 'bg-[#13161c] text-zinc-300 border-zinc-800 font-semibold'
-                }">
-                <div class="text-[11px]">${d.day}</div>
-                <div class="text-[9px] opacity-80">${d.isWorkoutDay ? '🏋️' : '•'}</div>
-              </button>
-            `).join('')}
+          <!-- Реальные дни недели и даты -->
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${days.map((d, idx) => {
+              const info = getMealPlanDayInfo(mp, idx);
+              const active = idx === mealPlanSelectedDayIdx;
+              return `
+                <button onclick="selectMealPlanDay(${idx})"
+                  class="flex-1 min-w-[48px] py-2 px-1 rounded-xl text-center border transition ${
+                    active
+                      ? 'bg-emerald-500 text-zinc-950 border-emerald-500 font-black'
+                      : info.isToday
+                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/50 font-bold'
+                        : 'bg-[#13161c] text-zinc-300 border-zinc-800 font-semibold'
+                  }">
+                  <div class="text-[11px]">${info.dayShort}</div>
+                  <div class="text-[9px] opacity-85 mt-0.5">${info.shortDate}</div>
+                  <div class="text-[9px] mt-0.5">${d.isWorkoutDay ? '🏋️' : '•'}</div>
+                </button>
+              `;
+            }).join('')}
           </div>
 
           ${activeDay ? `
             <div class="space-y-2.5">
               <div class="flex items-center justify-between px-1 text-xs">
-                <span class="font-bold text-white">${activeDay.day} ${activeDay.isWorkoutDay ? '· День тренировки 🏋️' : '· День отдыха'}</span>
+                <span class="font-bold text-white">
+                  ${activeDayInfo.dayShort}, ${activeDayInfo.shortDate} ${activeDayInfo.isToday ? '(Сегодня)' : ''} ${activeDay.isWorkoutDay ? '· 🏋️' : ''}
+                </span>
                 <span class="text-emerald-400 font-bold">~${activeDay.totalKcal || mp.avgCalories} ккал</span>
               </div>
-              ${(activeDay.meals || []).map(m => `
-                <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3 space-y-1">
-                  <div class="flex items-center justify-between gap-2">
-                    <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">${m.time || 'Приём пищи'}</span>
-                    <span class="text-[11px] font-bold text-white">${m.kcal || 0} ккал</span>
+
+              ${(activeDay.meals || []).map((m, mIdx) => {
+                const logged = isPlanMealLogged(activeDayInfo.iso, mealPlanSelectedDayIdx, mIdx);
+                return `
+                  <div class="bg-[#13161c] border ${logged ? 'border-emerald-500/40' : 'border-zinc-800'} rounded-2xl p-3 space-y-2 transition">
+                    <div class="space-y-1">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">${m.time || 'Приём пищи'}</span>
+                        <span class="text-[11px] font-bold text-white">${m.kcal || 0} ккал</span>
+                      </div>
+                      <div class="text-xs font-bold text-white">${m.name}</div>
+                      ${m.grams ? `<div class="text-[11px] text-zinc-400">${m.grams}</div>` : ''}
+                      <div class="text-[10px] text-zinc-500 pt-0.5">
+                        Б: ${m.p || 0}г · Ж: ${m.f || 0}г · У: ${m.c || 0}г
+                      </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-2 border-t border-zinc-800/80">
+                      <button onclick="toggleLogPlanMeal(${mealPlanSelectedDayIdx}, ${mIdx})"
+                        class="flex-1 py-1.5 px-2.5 rounded-xl text-[11px] font-bold transition ${
+                          logged
+                            ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-400'
+                            : 'bg-emerald-500 text-zinc-950'
+                        }">
+                        ${logged ? '✓ Съедено (в дневнике)' : '+ Съел'}
+                      </button>
+                      <button onclick="openMealSwapModal(${mealPlanSelectedDayIdx}, ${mIdx})"
+                        class="py-1.5 px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 text-[11px] font-semibold">
+                        ↻ Заменить
+                      </button>
+                    </div>
                   </div>
-                  <div class="text-xs font-bold text-white">${m.name}</div>
-                  ${m.grams ? `<div class="text-[11px] text-zinc-400">${m.grams}</div>` : ''}
-                  <div class="text-[10px] text-zinc-500 pt-0.5">
-                    Б: ${m.p || 0}г · Ж: ${m.f || 0}г · У: ${m.c || 0}г
-                  </div>
-                </div>
-              `).join('')}
+                `;
+              }).join('')}
             </div>
           ` : ''}
         ` : `
@@ -349,16 +546,48 @@ function renderMealPlanModal() {
           </div>
         `}
 
-        <div class="grid grid-cols-2 gap-2 pt-2">
+        <div class="grid grid-cols-3 gap-2 pt-2">
           <button onclick="openMealPlanModal('survey')" class="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-bold">
-            📋 Новый опрос
+            ✎ Опрос
           </button>
           <button onclick="openMealPlanModal('custom')" class="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-bold">
-            ✍️ Свой запрос
+            ✍️ Запрос
+          </button>
+          <button onclick="resetMealPlan()" class="py-2.5 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-400 text-xs font-bold">
+            🗑 Сброс
           </button>
         </div>
       </div>
     `;
+  }
+
+  // Окно замены конкретного блюда (необязательное пожелание)
+  let swapOverlayHtml = '';
+  if (mealSwapTarget && state.mealPlan) {
+    const oldMeal = state.mealPlan.days?.[mealSwapTarget.dayIdx]?.meals?.[mealSwapTarget.mealIdx];
+    if (oldMeal) {
+      swapOverlayHtml = `
+        <div class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+          <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[10px] uppercase font-bold text-emerald-400">Замена блюда</div>
+                <div class="text-sm font-bold text-white truncate">${oldMeal.name}</div>
+              </div>
+              <button onclick="closeMealSwapModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs shrink-0">✕</button>
+            </div>
+            <textarea id="mp-swap-wish" rows="3"
+              placeholder="Напиши пожелание, чего хочется (необязательно). Если оставить пустым — ИИ просто предложит другой вариант."
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-2xl p-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500 resize-none"></textarea>
+            <div id="mp-swap-status" class="text-[11px] text-center text-rose-400"></div>
+            <button id="mp-swap-confirm-btn" onclick="confirmMealSwap()"
+              class="w-full py-3 rounded-2xl bg-emerald-500 text-zinc-950 text-xs font-black">
+              ✨ Подобрать замену
+            </button>
+          </div>
+        </div>
+      `;
+    }
   }
 
   modal.innerHTML = `
@@ -374,6 +603,7 @@ function renderMealPlanModal() {
         ${bodyHtml}
       </div>
     </div>
+    ${swapOverlayHtml}
   `;
 }
 
@@ -432,8 +662,8 @@ async function generateWeeklyMealPlan(mode) {
     const parsed = await callAI([
       {
         role: 'system',
-        content: `Ты опытный спортивный нутрициолог. Составь практичный план питания на 7 дней (Пн–Вс) и список покупок с примерными ценами в рублях (актуальные цены РФ).
-Если в пожеланиях указано несколько человек (например, на двоих или семья) — список покупок (shoppingList) и бюджет (estimatedBudget) рассчитывай НА ВСЕХ, а в меню (days) указывай порцию и КБЖУ для самого пользователя. Если какие-то детали не указаны, используй разумные стандарты (обычный супермаркет, средний бюджет, на 1 человека).
+        content: `Ты опытный спортивный нутрициолог. Составь практичный план питания на 7 дней (если пользователь явно не попросил меньше дней) и список покупок с примерными ценами в рублях (актуальные цены РФ).
+Если указано несколько человек — список покупок и бюджет рассчитывай НА ВСЕХ, а в меню указывай порцию и КБЖУ для самого пользователя.
 Отвечай ТОЛЬКО валидным JSON без markdown:
 {
   "store": "Название магазина",
@@ -464,6 +694,7 @@ async function generateWeeklyMealPlan(mode) {
 
     state.mealPlan = {
       createdAt: new Date().toLocaleDateString('ru-RU'),
+      startDate: mpGetTodayIso(),
       store: String(parsed.store || chosenStore),
       people: String(parsed.people || chosenPeople),
       estimatedBudget: String(parsed.estimatedBudget || chosenBudget),
