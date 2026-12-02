@@ -1249,21 +1249,30 @@ function renderBottomWorkoutFooter(dayObj) {
   box.innerHTML = html;
 }
 
+function getCurrentSessionKey() {
+  const plan = getActivePlan();
+  return `${plan?.id || 'plan'}_w${state.activeWeek}_d${state.activeDay}`;
+}
+
+function purgeCurrentDayFromHistory(dayObj) {
+  const plan = getActivePlan();
+  const sessionKey = getCurrentSessionKey();
+  const expectedDayTitle = `Нед ${state.activeWeek + 1} · ${dayObj.dayName} (${dayObj.focus})`;
+  const histId = dayObj.summary?.historyId;
+
+  state.workoutHistory = state.workoutHistory.filter(h => {
+    if (histId && h.id === histId) return false;
+    if (h.sessionKey && h.sessionKey === sessionKey) return false;
+    if (h.dayTitle === expectedDayTitle && h.planTitle === plan?.title) return false;
+    return true;
+  });
+}
+
 function reopenCompletedDay() {
   const dayObj = getCurrentDayObj();
   if (!dayObj) return;
 
-  // Удаляем соответствующую запись из журнала тренировок, чтобы не дублировались сожжённые калории
-  const plan = getActivePlan();
-  const expectedDayTitle = `Нед ${state.activeWeek + 1} · ${dayObj.dayName} (${dayObj.focus})`;
-  if (dayObj.summary?.historyId) {
-    state.workoutHistory = state.workoutHistory.filter(h => h.id !== dayObj.summary.historyId);
-  } else if (dayObj.summary?.date) {
-    const idxToRemove = state.workoutHistory.findIndex(
-      h => h.date === dayObj.summary.date && h.dayTitle === expectedDayTitle && h.planTitle === plan?.title
-    );
-    if (idxToRemove !== -1) state.workoutHistory.splice(idxToRemove, 1);
-  }
+  purgeCurrentDayFromHistory(dayObj);
 
   dayObj.completed = false;
   dayObj.skipped = false;
@@ -1465,8 +1474,11 @@ async function completeWorkoutAndProgress(useAI) {
     note: userNote
   };
 
+  purgeCurrentDayFromHistory(currentDay);
+
   state.workoutHistory.unshift({
     id: histId,
+    sessionKey: getCurrentSessionKey(),
     date: dateStr,
     planTitle: plan.title,
     dayTitle: `Нед ${state.activeWeek + 1} · ${currentDay.dayName} (${currentDay.focus})`,
@@ -2055,16 +2067,25 @@ function setDefaultRest(sec) {
 }
 
 function switchTab(tab) {
+  document.getElementById('tab-progress').classList.toggle('hidden', tab !== 'progress');
   document.getElementById('tab-workout').classList.toggle('hidden', tab !== 'workout');
-  document.getElementById('tab-nutrition').classList.toggle('hidden', tab !== 'nutrition');
   document.getElementById('tab-coach').classList.toggle('hidden', tab !== 'coach');
+  document.getElementById('tab-nutrition').classList.toggle('hidden', tab !== 'nutrition');
   document.getElementById('tab-settings').classList.toggle('hidden', tab !== 'settings');
 
+  document.getElementById('nav-progress').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'progress' ? 'text-emerald-400' : 'text-zinc-500'}`;
   document.getElementById('nav-workout').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'workout' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-nutrition').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'nutrition' ? 'text-emerald-400' : 'text-zinc-500'}`;
   document.getElementById('nav-coach').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'coach' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-settings').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'settings' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-nutrition').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'nutrition' ? 'text-emerald-400' : 'text-zinc-500'}`;
 
+  const profBtn = document.getElementById('header-profile-btn');
+  if (profBtn) {
+    profBtn.className = tab === 'settings'
+      ? 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold transition'
+      : 'text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold transition';
+  }
+
+  if (tab === 'progress' && typeof renderProgressTab === 'function') renderProgressTab();
   if (tab === 'nutrition' && typeof renderNutritionTab === 'function') renderNutritionTab();
   if (tab === 'coach') renderCoachChat();
   haptic('light');
@@ -2081,6 +2102,7 @@ function renderAll() {
   renderExercises();
   renderSettings();
   if (typeof renderNutritionTab === 'function') renderNutritionTab();
+  if (typeof renderProgressTab === 'function') renderProgressTab();
 }
 
 if (!state.onboarded || !state.plans || state.plans.length === 0) {

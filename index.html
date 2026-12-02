@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=18" />
+  <link rel="stylesheet" href="css/styles.css?v=23" />
 </head>
 <body class="pb-28">
 
@@ -50,21 +50,31 @@
     <div class="flex items-center gap-2">
       <div class="w-7 h-7 rounded-lg bg-emerald-500 flex items-center justify-center font-black text-zinc-950 text-sm">S</div>
       <span class="font-bold tracking-wider text-base">SETLAB</span>
-    </div>
-    <div class="flex items-center gap-2">
-      <button onclick="openOnboarding(true, 'mode')" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">
-        + План / ИИ
-      </button>
-      <span id="workout-badge" class="text-xs px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-medium">
+      <span id="workout-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 font-medium">
         Нед 1/4
       </span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button onclick="openOnboarding(true, 'mode')" class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-semibold">
+        + План
+      </button>
+      <button id="header-profile-btn" onclick="switchTab('settings')" class="text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold transition">
+        Профиль
+      </button>
     </div>
   </header>
 
   <!-- ОСНОВНОЙ КОНТЕЙНЕР ВКЛАДОК -->
   <main id="main-app" class="px-4 pt-3 max-w-md mx-auto">
 
-    <!-- ВКЛАДКА 1: ТРЕНИРОВКА -->
+    <!-- ВКЛАДКА 1: ПРОГРЕСС И СКАН ВОССТАНОВЛЕНИЯ -->
+    <section id="tab-progress" class="hidden space-y-3.5">
+      <div id="prog-week-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
+      <div id="prog-recovery-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
+      <div id="prog-records-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4"></div>
+    </section>
+
+    <!-- ВКЛАДКА 2: ТРЕНИРОВКА -->
     <section id="tab-workout" class="space-y-3.5">
       <div id="session-tracker-bar" class="sticky top-[53px] z-20 bg-[#090a0d]/95 backdrop-blur py-1.5 -mx-1 px-1"></div>
 
@@ -120,28 +130,6 @@
       <div id="finish-workout-box" class="pt-1 space-y-2.5"></div>
     </section>
 
-    <!-- ВКЛАДКА 2: ПИТАНИЕ (В СТИЛЕ AFIT: КАЛОРИИ, МАКРОСЫ И 4 ПРИЁМА ПИЩИ) -->
-    <section id="tab-nutrition" class="hidden space-y-3.5">
-      <div class="flex items-center justify-between">
-        <div>
-          <h1 class="text-lg font-bold text-white leading-tight">Питание</h1>
-          <div class="flex items-center gap-2 mt-0.5">
-            <button onclick="shiftNutritionDate(-1)" class="text-xs text-zinc-400 hover:text-white px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">←</button>
-            <span id="nutr-date-label" class="text-xs text-zinc-300 font-medium">Сегодня</span>
-            <button onclick="shiftNutritionDate(1)" class="text-xs text-zinc-400 hover:text-white px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">→</button>
-          </div>
-        </div>
-        <button onclick="openFoodScannerModal('lunch')"
-          class="w-10 h-10 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xl flex items-center justify-center shadow-lg shadow-emerald-950/30 transition">
-          +
-        </button>
-      </div>
-
-      <div id="nutr-calories-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
-      <div id="nutr-macros-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
-      <div id="nutr-meals-sections" class="space-y-2.5"></div>
-    </section>
-
     <!-- ВКЛАДКА 3: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ -->
     <section id="tab-coach" class="hidden flex flex-col h-[calc(100vh-135px)]">
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3 mb-3 flex items-center justify-between shrink-0">
@@ -183,7 +171,29 @@
       </div>
     </section>
 
-    <!-- ВКЛАДКА 4: ПЛАНЫ, ВЕС И ПРОФИЛЬ -->
+    <!-- ВКЛАДКА 4: ПИТАНИЕ (В СТИЛЕ AFIT: КАЛОРИИ, МАКРОСЫ И 4 ПРИЁМА ПИЩИ) -->
+    <section id="tab-nutrition" class="hidden space-y-3.5">
+      <div class="flex items-center justify-between">
+        <div>
+          <h1 class="text-lg font-bold text-white leading-tight">Питание</h1>
+          <div class="flex items-center gap-2 mt-0.5">
+            <button onclick="shiftNutritionDate(-1)" class="text-xs text-zinc-400 hover:text-white px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">←</button>
+            <span id="nutr-date-label" class="text-xs text-zinc-300 font-medium">Сегодня</span>
+            <button onclick="shiftNutritionDate(1)" class="text-xs text-zinc-400 hover:text-white px-1.5 py-0.5 rounded bg-zinc-900 border border-zinc-800">→</button>
+          </div>
+        </div>
+        <button onclick="openFoodScannerModal('lunch')"
+          class="w-10 h-10 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xl flex items-center justify-center shadow-lg shadow-emerald-950/30 transition">
+          +
+        </button>
+      </div>
+
+      <div id="nutr-calories-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
+      <div id="nutr-macros-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
+      <div id="nutr-meals-sections" class="space-y-2.5"></div>
+    </section>
+
+    <!-- ЭКРАН: ПЛАНЫ, ВЕС И ПРОФИЛЬ (ОТКРЫВАЕТСЯ ПО КНОПКЕ "ПРОФИЛЬ" В ШАПКЕ) -->
     <section id="tab-settings" class="hidden space-y-4">
       <div class="flex items-center justify-between">
         <h1 class="text-lg font-bold text-white">Планы, вес и профиль</h1>
@@ -255,7 +265,7 @@
     </section>
   </main>
 
- <!-- МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, ВСТРОЕННАЯ КАМЕРА, ГАЛЕРЕЯ + РУЧНОЙ ВВОД) -->
+  <!-- МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, КАМЕРА, ГАЛЕРЕЯ + РУЧНОЙ ВВОД) -->
   <div id="food-scanner-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[90vh] overflow-y-auto no-scrollbar">
       <div class="flex items-center justify-between">
@@ -300,7 +310,6 @@
         </div>
       </div>
 
-      <!-- Встроенный видоискатель камеры -->
       <div id="live-camera-wrap" class="hidden bg-zinc-950 border border-emerald-500/40 rounded-2xl p-2 space-y-2">
         <video id="live-camera-video" autoplay playsinline muted class="w-full max-h-56 object-cover rounded-xl bg-black"></video>
         <div class="grid grid-cols-2 gap-2">
@@ -627,30 +636,31 @@
     </div>
   </div>
 
-  <!-- Нижняя навигация (4 вкладки) -->
+  <!-- Нижняя навигация: Прогресс | Тренировка | ИИ-Тренер | Питание -->
   <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-20 bg-[#090a0d]/95 backdrop-blur border-t border-zinc-800">
     <div class="max-w-md mx-auto grid grid-cols-4 h-14">
+      <button onclick="switchTab('progress')" id="nav-progress" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
+        <span>Прогресс</span>
+      </button>
       <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center text-emerald-400 text-[11px] font-semibold">
         <span>Тренировка</span>
-      </button>
-      <button onclick="switchTab('nutrition')" id="nav-nutrition" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
-        <span>Питание</span>
       </button>
       <button onclick="switchTab('coach')" id="nav-coach" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
         <span>ИИ-Тренер</span>
       </button>
-      <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
-        <span>Профиль</span>
+      <button onclick="switchTab('nutrition')" id="nav-nutrition" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
+        <span>Питание</span>
       </button>
     </div>
   </nav>
 
-  <script src="js/state.js?v=18"></script>
-  <script src="js/api.js?v=22"></script>
-  <script src="js/exercises-db.js?v=18"></script>
-  <script src="js/onboarding.js?v=18"></script>
-  <script src="js/coach.js?v=18"></script>
-  <script src="js/nutrition.js?v=21"></script>
-  <script src="js/app.js?v=18"></script>
+  <script src="js/state.js?v=23"></script>
+  <script src="js/api.js?v=23"></script>
+  <script src="js/exercises-db.js?v=23"></script>
+  <script src="js/onboarding.js?v=23"></script>
+  <script src="js/coach.js?v=23"></script>
+  <script src="js/nutrition.js?v=23"></script>
+  <script src="js/progress.js?v=23"></script>
+  <script src="js/app.js?v=23"></script>
 </body>
 </html>
