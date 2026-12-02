@@ -1,14 +1,30 @@
-// Клиент для обращения к Cloudflare Worker (текст + Vision распознавание фото блюд)
+// Клиент для обращения к Cloudflare Worker (AnyModel + автоматический резерв OpenRouter)
 const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
 
-const FAST_MODELS_CHAIN = [
-  'nvidia/nemotron-3.5-super-vl:free',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
-  'openrouter/free'
+// Модели AnyModel для текстовых задач (планы, чат, разбор недели, КБЖУ по тексту)
+const TEXT_MODELS_CHAIN = [
+  'ds/deepseek-v4.1-flash',
+  'qwen/qwen3.8-max',
+  'am/free'
 ];
 
-async function requestSingleModel(messages, temperature, model) {
-  const payload = { messages, temperature, model };
+// Модели AnyModel для распознавания фото еды (Vision)
+const VISION_MODELS_CHAIN = [
+  'ds/deepseek-v4-flash-vision'
+];
+
+// Резервные модели OpenRouter (сработают автоматически, если AnyModel недоступен)
+const OPENROUTER_TEXT_FALLBACK = 'openrouter/free';
+const OPENROUTER_VISION_FALLBACK = 'nvidia/nemotron-3.5-super-vl:free';
+
+function hasImageInMessages(messages) {
+  return Array.isArray(messages) && messages.some(m =>
+    Array.isArray(m.content) && m.content.some(part => part.type === 'image_url')
+  );
+}
+
+async function requestSingleModel(messages, temperature, model, fallbackModel) {
+  const payload = { messages, temperature, model, fallbackModel };
   const response = await fetch(WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -17,7 +33,8 @@ async function requestSingleModel(messages, temperature, model) {
 
   const data = await response.json();
   if (!response.ok || data.error) {
-    throw new Error(data.error || 'Ошибка связи с ИИ-сервером');
+    const errMsg = typeof data.error === 'string' ? data.error : (data.error?.message || 'Ошибка связи с ИИ-сервером');
+    throw new Error(errMsg);
   }
 
   const rawText = data.choices?.[0]?.message?.content || '';
@@ -30,12 +47,15 @@ async function requestSingleModel(messages, temperature, model) {
 }
 
 async function callAI(messages, temperature = 0.4, customModel = null) {
-  const modelsToTry = customModel ? [customModel, ...FAST_MODELS_CHAIN] : FAST_MODELS_CHAIN;
-  let lastError = null;
+  const isVision = hasImageInMessages(messages);
+  const baseChain = isVision ? VISION_MODELS_CHAIN : TEXT_MODELS_CHAIN;
+  const fallbackModel = isVision ? OPENROUTER_VISION_FALLBACK : OPENROUTER_TEXT_FALLBACK;
+  const modelsToTry = customModel ? [customModel, ...baseChain] : baseChain;
 
+  let lastError = null;
   for (const model of modelsToTry) {
     try {
-      return await requestSingleModel(messages, temperature, model);
+      return await requestSingleModel(messages, temperature, model, fallbackModel);
     } catch (err) {
       lastError = err;
     }
