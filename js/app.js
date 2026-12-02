@@ -1192,6 +1192,7 @@ function renderBottomWorkoutFooter(dayObj) {
   } else {
     const sum = dayObj.summary || {};
     const rpeLabels = { easy: '😎 Легко', good: '🔥 В самый раз', hard: '🥵 Тяжело' };
+    const miniMap = typeof renderMiniWorkoutMuscleMap === 'function' ? renderMiniWorkoutMuscleMap(dayObj.exercises) : '';
     html += `
       <div class="bg-[#13161c] border border-emerald-500/40 rounded-2xl p-4 space-y-3 animate-msg">
         <div class="flex items-center justify-between">
@@ -1221,6 +1222,8 @@ function renderBottomWorkoutFooter(dayObj) {
             <div class="text-xs font-bold text-amber-400">~${sum.calories || 0} ккал</div>
           </div>
         </div>
+
+        ${miniMap}
 
         ${sum.note ? `<div class="text-[11px] text-zinc-300 bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">💬 Твой отзыв: ${sum.note}</div>` : ''}
 
@@ -1479,6 +1482,7 @@ async function completeWorkoutAndProgress(useAI) {
   state.workoutHistory.unshift({
     id: histId,
     sessionKey: getCurrentSessionKey(),
+    completedAt: Date.now(),
     date: dateStr,
     planTitle: plan.title,
     dayTitle: `Нед ${state.activeWeek + 1} · ${currentDay.dayName} (${currentDay.focus})`,
@@ -1851,7 +1855,10 @@ function openHistoryDetailModal(histIdx) {
   if (!Array.isArray(item.exercises) || item.exercises.length === 0) {
     exList.innerHTML = '<div class="text-xs text-zinc-500">Детали упражнений доступны для новых тренировок.</div>';
   } else {
-    exList.innerHTML = item.exercises.map(ex => {
+    const miniMapHtml = typeof renderMiniWorkoutMuscleMap === 'function'
+      ? renderMiniWorkoutMuscleMap(item.exercises)
+      : '';
+    exList.innerHTML = miniMapHtml + item.exercises.map(ex => {
       const exType = detectExerciseType(ex.name, ex.type);
       const setsText = Array.isArray(ex.setsDetail) && ex.setsDetail.length > 0
         ? ex.setsDetail.map(s => {
