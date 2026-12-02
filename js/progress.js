@@ -1,4 +1,4 @@
-// Модуль прогресса, анатомической карты мышц (основные + синергисты) и восстановления SETLAB
+// Модуль прогресса, анатомической карты мышц (основная + косвенная нагрузка) и восстановления SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
 let muscleMapScope = 'all'; // 'all' | 'plan'
@@ -20,117 +20,117 @@ const MUSCLE_ZONES = [
   { id: 'calves', label: 'Икры', group: 'lower', baseHours: 36 }
 ];
 
-// Правила биомеханики: primary = 1.0 (основная группа), synergists = 0.5 (вспомогательные мышцы)
+// Распределение нагрузки: primary = 1.0 (основная группа), secondary = 0.5 (косвенная нагрузка)
 const EXERCISE_BIOMECHANICS_RULES = [
   {
     keywords: ['жим лежа', 'жим лёжа', 'жим гантел', 'жим в тренажере', 'отжиман', 'кроссовер', 'бабочк', 'сведен', 'пуловер с гантел'],
     primary: ['chest'],
-    synergists: ['shoulders', 'triceps']
+    secondary: ['shoulders', 'triceps']
   },
   {
     keywords: ['брусь'],
     primary: ['triceps', 'chest'],
-    synergists: ['shoulders']
+    secondary: ['shoulders']
   },
   {
     keywords: ['армейск', 'жим стоя', 'жим сидя', 'жим штанги вверх', 'жим гантелей сидя', 'жим гантелей стоя', 'становой пресс'],
     primary: ['shoulders'],
-    synergists: ['triceps', 'traps']
+    secondary: ['triceps', 'traps']
   },
   {
     keywords: ['мах', 'разведен', 'протяжк', 'тяга к подбородк'],
     primary: ['shoulders'],
-    synergists: ['traps']
+    secondary: ['traps']
   },
   {
     keywords: ['face pull', 'лицу'],
     primary: ['shoulders', 'traps'],
-    synergists: ['biceps']
+    secondary: ['biceps']
   },
   {
     keywords: ['шраг'],
     primary: ['traps'],
-    synergists: ['forearms']
+    secondary: ['forearms']
   },
   {
     keywords: ['подтягиван', 'тяга верхнего', 'тяга вертикальн'],
     primary: ['lats'],
-    synergists: ['biceps', 'traps', 'forearms']
+    secondary: ['biceps', 'traps', 'forearms']
   },
   {
     keywords: ['тяга штанги в наклоне', 'тяга штанги к поясу', 'тяга гантели', 'тяга нижнего', 'тяга горизонтальн', 'тяга т-грифа'],
     primary: ['lats', 'traps'],
-    synergists: ['biceps', 'lower_back', 'forearms']
+    secondary: ['biceps', 'lower_back', 'forearms']
   },
   {
     keywords: ['румынск', 'мертв', 'мёртв'],
     primary: ['hams', 'glutes'],
-    synergists: ['lower_back', 'forearms']
+    secondary: ['lower_back', 'forearms']
   },
   {
     keywords: ['станов'],
     primary: ['hams', 'glutes', 'lower_back'],
-    synergists: ['quads', 'traps', 'forearms']
+    secondary: ['quads', 'traps', 'forearms']
   },
   {
     keywords: ['гиперэкстенз', 'лодочк'],
     primary: ['lower_back'],
-    synergists: ['glutes', 'hams']
+    secondary: ['glutes', 'hams']
   },
   {
     keywords: ['присед', 'гоблет', 'фронтальн', 'гакк', 'жим ногами'],
     primary: ['quads'],
-    synergists: ['glutes', 'lower_back']
+    secondary: ['glutes', 'lower_back']
   },
   {
     keywords: ['выпад', 'болгарск', 'сплит-присед', 'шаг на тумбу'],
     primary: ['quads', 'glutes'],
-    synergists: ['hams']
+    secondary: ['hams']
   },
   {
     keywords: ['ягодичн', 'мост', 'отведен ног'],
     primary: ['glutes'],
-    synergists: ['hams']
+    secondary: ['hams']
   },
   {
     keywords: ['разгибани ног'],
     primary: ['quads'],
-    synergists: []
+    secondary: []
   },
   {
     keywords: ['сгибани ног'],
     primary: ['hams'],
-    synergists: ['calves']
+    secondary: ['calves']
   },
   {
     keywords: ['икр', 'носк'],
     primary: ['calves'],
-    synergists: []
+    secondary: []
   },
   {
     keywords: ['молот'],
     primary: ['biceps', 'forearms'],
-    synergists: []
+    secondary: []
   },
   {
     keywords: ['бицепс', 'сгибани рук', 'подъем на бицепс', 'подъём на бицепс', 'концентрирован'],
     primary: ['biceps'],
-    synergists: ['forearms']
+    secondary: ['forearms']
   },
   {
     keywords: ['трицепс', 'французск', 'разгибани рук', 'разгибани на блоке'],
     primary: ['triceps'],
-    synergists: []
+    secondary: []
   },
   {
     keywords: ['предплеч', 'запяст', 'фермер'],
     primary: ['forearms'],
-    synergists: []
+    secondary: []
   },
   {
     keywords: ['пресс', 'планк', 'скручиван', 'подъем ног', 'подъём ног', 'велосипед', 'вакуум', 'ролик'],
     primary: ['abs'],
-    synergists: []
+    secondary: []
   }
 ];
 
@@ -141,14 +141,13 @@ function getExerciseMuscleWeights(ex) {
   for (const rule of EXERCISE_BIOMECHANICS_RULES) {
     if (rule.keywords.some(kw => text.includes(kw))) {
       rule.primary.forEach(id => { weights[id] = Math.max(weights[id] || 0, 1.0); });
-      rule.synergists.forEach(id => {
+      rule.secondary.forEach(id => {
         if (!weights[id]) weights[id] = 0.5;
       });
       return weights;
     }
   }
 
-  // Фоллбэк по названию мышечной группы, если упражнение редкое/пользовательское
   const fallbackMap = [
     { id: 'chest', kw: ['груд'] },
     { id: 'shoulders', kw: ['плеч', 'дельт'] },
@@ -365,7 +364,7 @@ function calculateMuscleAnalytics() {
       if (!z || !zoneData[zoneId]) return;
 
       const effSets = Number((setsCount * roleWeight).toFixed(1));
-      const isSynergist = roleWeight < 1.0;
+      const isSecondary = roleWeight < 1.0;
 
       if (ts >= recoveryCutoffMs) {
         const effHours = z.baseHours * sleepFactor * rpeMult;
@@ -376,14 +375,14 @@ function calculateMuscleAnalytics() {
       if (ts >= weekCutoffMs) {
         zoneData[zoneId].weekLoad += effSets;
         if (!zoneData[zoneId].weekExercises[exName]) {
-          zoneData[zoneId].weekExercises[exName] = { sets: 0, isSynergist };
+          zoneData[zoneId].weekExercises[exName] = { sets: 0, isSecondary };
         }
         zoneData[zoneId].weekExercises[exName].sets += setsCount;
       }
       if (ts >= monthCutoffMs) {
         zoneData[zoneId].monthLoad += effSets;
         if (!zoneData[zoneId].monthExercises[exName]) {
-          zoneData[zoneId].monthExercises[exName] = { sets: 0, isSynergist };
+          zoneData[zoneId].monthExercises[exName] = { sets: 0, isSecondary };
         }
         zoneData[zoneId].monthExercises[exName].sets += setsCount;
       }
@@ -423,8 +422,8 @@ function calculateMuscleAnalytics() {
     const hoursToTrainable = readiness >= 80 ? 0 : Math.max(1, Math.round(((80 - readiness) / 100) * effHours));
 
     const toSortedList = mapObj => Object.entries(mapObj)
-      .map(([name, info]) => ({ name, sets: info.sets, isSynergist: info.isSynergist }))
-      .sort((a, b) => (a.isSynergist === b.isSynergist ? b.sets - a.sets : a.isSynergist ? 1 : -1));
+      .map(([name, info]) => ({ name, sets: info.sets, isSecondary: info.isSecondary }))
+      .sort((a, b) => (a.isSecondary === b.isSecondary ? b.sets - a.sets : a.isSecondary ? 1 : -1));
 
     const wLoad = Number(d.weekLoad.toFixed(1));
     const mLoad = Number(d.monthLoad.toFixed(1));
@@ -775,7 +774,7 @@ function renderProgressTab() {
               <div class="flex items-center gap-2.5">
                 <div class="text-right">
                   <div class="text-lg font-black text-blue-400">${activeSets}</div>
-                  <div class="text-[10px] text-zinc-500">эфф. подходов</div>
+                  <div class="text-[10px] text-zinc-500">подходов</div>
                 </div>
                 <button onclick="selectMuscleZone(null)" title="Снять выделение" class="w-7 h-7 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white text-xs flex items-center justify-center">✕</button>
               </div>
@@ -787,7 +786,7 @@ function renderProgressTab() {
                     <div class="flex items-center justify-between text-xs">
                       <span class="text-zinc-300 truncate pr-2">
                         ${item.name}
-                        ${item.isSynergist ? '<span class="text-[10px] text-zinc-500 ml-1">(синергист)</span>' : ''}
+                        ${item.isSecondary ? '<span class="text-[10px] text-zinc-500 ml-1">(косвенно)</span>' : ''}
                       </span>
                       <span class="text-blue-400 font-bold shrink-0">${item.sets} подх.</span>
                     </div>
@@ -826,7 +825,7 @@ function renderProgressTab() {
           <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-white">${isMonth ? 'Нагрузка по мышцам (4 нед.)' : 'Нагрузка по мышцам (неделя)'}</span>
-              <span class="text-xs font-black text-blue-400">${totalPeriodSets} ед.</span>
+              <span class="text-xs font-black text-blue-400">${totalPeriodSets} подх.</span>
             </div>
             ${workedSorted.length === 0
               ? `<div class="text-[11px] text-zinc-500">За этот период пока нет данных. Нажми на любую мышцу на силуэте для деталей.</div>`
@@ -863,9 +862,9 @@ function renderProgressTab() {
 
         <div class="flex items-center justify-center gap-2 text-[10px] text-zinc-500 pt-1">
           ${!isRec ? `
-            <span>Синергист</span>
+            <span>Низкая</span>
             <div class="w-24 h-1.5 rounded-full bg-gradient-to-r from-[#1e3a8a] via-[#3b82f6] to-[#93c5fd]"></div>
-            <span>Основная</span>
+            <span>Высокая</span>
           ` : `
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Усталость</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Средне</span>
