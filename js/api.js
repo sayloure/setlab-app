@@ -26,7 +26,13 @@ async function callAI(messages, temperature = 0.4, customModel = null) {
 }
 
 async function analyzeFoodImageAI(base64DataUrl, userHint = '') {
-  const promptText = `Проанализируй фото еды и оцени пищевую ценность всей порции на тарелке. ${userHint ? `Уточнение от пользователя: "${userHint}".` : ''} Отвечай ТОЛЬКО валидным JSON без markdown: {"dishName":"Название блюда на русском","weightGrams":300,"calories":450,"protein":32,"fat":14,"carbs":48,"confidence":"высокая","tip":"короткий комментарий по балансу БЖУ"}`;
+  const promptText = `Ты точный спортивный нутрициолог. Проанализируй фото еды по шагам:
+1. Внимательно пересчитай количество штук и ингредиентов на фото (например: 3 яйца, 2 тоста, 150 г гречки) и обязательно укажи это в названии блюда (например: "Яичница-глазунья из 3 яиц").
+2. Оцени вес порции в граммах и посчитай КБЖУ строго по стандартным таблицам (USDA / российские справочники).
+3. НЕ добавляй лишнее масло для жарки или скрытые соусы, если на фото явно не виден толстый слой масла или соуса (ориентируйся на чистый продукт).
+4. Проверь математику: calories должно примерно равняться (protein * 4 + carbs * 4 + fat * 9).
+${userHint ? `Уточнение от пользователя (учти в первую очередь): "${userHint}".` : ''}
+Отвечай ТОЛЬКО валидным JSON без markdown: {"dishName":"Точное название с количеством на русском","weightGrams":150,"calories":230,"protein":19,"fat":16,"carbs":2,"tip":"короткий комментарий по балансу БЖУ"}`;
 
   const messages = [
     {
@@ -38,10 +44,9 @@ async function analyzeFoodImageAI(base64DataUrl, userHint = '') {
     }
   ];
 
-  // Сначала пробуем бесплатный роутер OpenRouter, при необходимости делаем фоллбэк на бесплатную Vision-модель
   try {
-    return await callAI(messages, 0.3);
+    return await callAI(messages, 0.1);
   } catch (firstErr) {
-    return await callAI(messages, 0.3, 'google/gemma-3-27b-it:free');
+    return await callAI(messages, 0.1, 'google/gemma-3-27b-it:free');
   }
 }

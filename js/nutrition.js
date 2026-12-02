@@ -1,4 +1,4 @@
-// Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, встроенная камера и сканер блюд
+// Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, встроенная камера и подсказка для ИИ
 
 function getNutrTodayIso() {
   const now = new Date();
@@ -9,6 +9,7 @@ let selectedNutritionDate = getNutrTodayIso();
 let pendingFoodDraft = null;
 let selectedMealType = 'lunch';
 let liveCameraStream = null;
+let pendingHintPhotoBase64 = null;
 
 const MEAL_SECTIONS = [
   { id: 'breakfast', title: 'Завтрак', icon: '🌅' },
@@ -119,8 +120,9 @@ function renderNutritionTab() {
     { calories: 0, protein: 0, fat: 0, carbs: 0 }
   );
 
+  // Суточная цель стабильна (тренировки уже учтены в коэффициенте активности)
   const burnedKcal = getTodayWorkoutBurnedKcal(selectedNutritionDate);
-  const effectiveGoalKcal = targets.calories + burnedKcal;
+  const effectiveGoalKcal = targets.calories;
   const remainingKcal = effectiveGoalKcal - Math.round(totals.calories);
   const calPct = Math.min(Math.round((totals.calories / Math.max(effectiveGoalKcal, 1)) * 100), 100);
 
@@ -152,7 +154,7 @@ function renderNutritionTab() {
           <div class="text-[10px] text-zinc-500">Остаток</div>
         </div>
       </div>
-      ${burnedKcal > 0 ? `<div class="text-[10px] text-center text-amber-400">🔥 +${burnedKcal} ккал за тренировку добавлено к цели</div>` : ''}
+      ${burnedKcal > 0 ? `<div class="text-[10px] text-center text-zinc-400">🔥 Сожжено на тренировке: ~${burnedKcal} ккал (уже учтено в суточной норме)</div>` : ''}
     `;
   }
 
@@ -265,6 +267,29 @@ function deleteFoodEntry(globalIdx) {
   haptic('light');
 }
 
+// ================= ПОДСКАЗКА ДЛЯ ИИ ПЕРЕД АНАЛИЗОМ ФОТО =================
+function openFoodHintModal(base64Url) {
+  pendingHintPhotoBase64 = base64Url;
+  const existingName = document.getElementById('food-res-name')?.value.trim() || '';
+  const textarea = document.getElementById('food-hint-textarea');
+  if (textarea) textarea.value = existingName;
+  document.getElementById('food-hint-modal').classList.remove('hidden');
+  haptic('light');
+}
+
+function closeFoodHintModal() {
+  pendingHintPhotoBase64 = null;
+  document.getElementById('food-hint-modal').classList.add('hidden');
+}
+
+async function submitFoodHintAndAnalyze() {
+  const base64Url = pendingHintPhotoBase64;
+  const hintText = document.getElementById('food-hint-textarea')?.value.trim() || '';
+  closeFoodHintModal();
+  if (!base64Url) return;
+  await processFoodBase64Photo(base64Url, hintText);
+}
+
 // ================= ВСТРОЕННАЯ КАМЕРА (getUserMedia) =================
 async function openLiveCamera() {
   stopLiveCamera();
@@ -332,12 +357,13 @@ async function captureLiveCameraPhoto() {
 
   stopLiveCamera();
   haptic('medium');
-  await processFoodBase64Photo(base64Url);
+  openFoodHintModal(base64Url);
 }
 
 // ================= МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, КАМЕРА, ГАЛЕРЕЯ) =================
 function openFoodScannerModal(mealType = 'lunch') {
   stopLiveCamera();
+  closeFoodHintModal();
   pendingFoodDraft = null;
   selectedMealType = mealType || 'lunch';
 
@@ -360,6 +386,7 @@ function openFoodScannerModal(mealType = 'lunch') {
 
 function closeFoodScannerModal() {
   stopLiveCamera();
+  closeFoodHintModal();
   document.getElementById('food-scanner-modal').classList.add('hidden');
 }
 
@@ -410,7 +437,7 @@ function compressImageFileToBase64(file) {
   });
 }
 
-async function processFoodBase64Photo(base64Url) {
+async function processFoodBase64Photo(base64Url, userHint = '') {
   const statusEl = document.getElementById('food-scan-status');
   statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[14px]';
   statusEl.textContent = 'Отправляю фото ИИ для оценки КБЖУ...';
@@ -419,11 +446,10 @@ async function processFoodBase64Photo(base64Url) {
   document.getElementById('food-preview-img-wrap').classList.remove('hidden');
 
   try {
-    const hint = document.getElementById('food-res-name').value.trim();
-    const res = await analyzeFoodImageAI(base64Url, hint);
+    const res = await analyzeFoodImageAI(base64Url, userHint);
 
     fillFoodEditorFields({
-      dishName: String(res.dishName || hint || 'Блюдо с фото'),
+      dishName: String(res.dishName || userHint || 'Блюдо с фото'),
       weightGrams: Number(res.weightGrams) || 250,
       calories: Math.round(Number(res.calories) || 350),
       protein: Math.round(Number(res.protein) || 20),
@@ -451,7 +477,8 @@ async function handleFoodPhotoSelected(event) {
 
   try {
     const base64Url = await compressImageFileToBase64(file);
-    await processFoodBase64Photo(base64Url);
+    statusEl.textContent = '';
+    openFoodHintModal(base64Url);
   } catch (err) {
     statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[14px]';
     statusEl.textContent = err.message;
@@ -480,7 +507,7 @@ async function analyzeFoodByText() {
         content: 'Ты спортивный нутрициолог. Рассчитай калорийность и БЖУ описанного приёма пищи. Отвечай ТОЛЬКО валидным JSON без markdown: {"dishName":"Название блюда на русском","weightGrams":300,"calories":450,"protein":30,"fat":15,"carbs":45,"tip":"короткий совет"}'
       },
       { role: 'user', content: `Посчитай КБЖУ для: "${textVal}"` }
-    ], 0.3);
+    ], 0.2);
 
     fillFoodEditorFields({
       dishName: String(parsed.dishName || textVal),
