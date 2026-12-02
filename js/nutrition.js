@@ -1,4 +1,4 @@
-// Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, сканер блюд по фото и тексту
+// Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, встроенная камера и сканер блюд
 
 function getNutrTodayIso() {
   const now = new Date();
@@ -8,6 +8,7 @@ function getNutrTodayIso() {
 let selectedNutritionDate = getNutrTodayIso();
 let pendingFoodDraft = null;
 let selectedMealType = 'lunch';
+let liveCameraStream = null;
 
 const MEAL_SECTIONS = [
   { id: 'breakfast', title: 'Завтрак', icon: '🌅' },
@@ -123,7 +124,6 @@ function renderNutritionTab() {
   const remainingKcal = effectiveGoalKcal - Math.round(totals.calories);
   const calPct = Math.min(Math.round((totals.calories / Math.max(effectiveGoalKcal, 1)) * 100), 100);
 
-  // Карточка 1: Калории за день
   const calCard = document.getElementById('nutr-calories-card');
   if (calCard) {
     calCard.innerHTML = `
@@ -156,7 +156,6 @@ function renderNutritionTab() {
     `;
   }
 
-  // Карточка 2: Макронутриенты (Белки, Углеводы, Жиры + Вода)
   const protPct = Math.min(Math.round((totals.protein / Math.max(targets.protein, 1)) * 100), 100);
   const carbPct = Math.min(Math.round((totals.carbs / Math.max(targets.carbs, 1)) * 100), 100);
   const fatPct = Math.min(Math.round((totals.fat / Math.max(targets.fat, 1)) * 100), 100);
@@ -210,7 +209,6 @@ function renderNutritionTab() {
     `;
   }
 
-  // Карточки 4 приёмов пищи (Завтрак / Обед / Ужин / Перекус)
   const mealsBox = document.getElementById('nutr-meals-sections');
   if (mealsBox) {
     mealsBox.innerHTML = MEAL_SECTIONS.map(sec => {
@@ -267,8 +265,79 @@ function deleteFoodEntry(globalIdx) {
   haptic('light');
 }
 
+// ================= ВСТРОЕННАЯ КАМЕРА (getUserMedia) =================
+async function openLiveCamera() {
+  stopLiveCamera();
+  const statusEl = document.getElementById('food-scan-status');
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    document.getElementById('food-camera-input').click();
+    return;
+  }
+
+  try {
+    statusEl.className = 'text-[11px] text-center text-zinc-400 min-h-[14px]';
+    statusEl.textContent = 'Запускаю камеру...';
+
+    liveCameraStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+
+    const videoEl = document.getElementById('live-camera-video');
+    videoEl.srcObject = liveCameraStream;
+    document.getElementById('food-preview-img-wrap').classList.add('hidden');
+    document.getElementById('live-camera-wrap').classList.remove('hidden');
+    statusEl.textContent = '';
+    haptic('light');
+  } catch (err) {
+    statusEl.textContent = '';
+    document.getElementById('food-camera-input').click();
+  }
+}
+
+function stopLiveCamera() {
+  if (liveCameraStream) {
+    liveCameraStream.getTracks().forEach(track => track.stop());
+    liveCameraStream = null;
+  }
+  const videoEl = document.getElementById('live-camera-video');
+  if (videoEl) videoEl.srcObject = null;
+  const wrap = document.getElementById('live-camera-wrap');
+  if (wrap) wrap.classList.add('hidden');
+}
+
+async function captureLiveCameraPhoto() {
+  const videoEl = document.getElementById('live-camera-video');
+  if (!videoEl || !videoEl.videoWidth) return;
+
+  const maxSide = 800;
+  let w = videoEl.videoWidth;
+  let h = videoEl.videoHeight;
+  if (w > maxSide || h > maxSide) {
+    if (w > h) {
+      h = Math.round((h * maxSide) / w);
+      w = maxSide;
+    } else {
+      w = Math.round((w * maxSide) / h);
+      h = maxSide;
+    }
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d').drawImage(videoEl, 0, 0, w, h);
+  const base64Url = canvas.toDataURL('image/jpeg', 0.78);
+
+  stopLiveCamera();
+  haptic('medium');
+  await processFoodBase64Photo(base64Url);
+}
+
 // ================= МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, КАМЕРА, ГАЛЕРЕЯ) =================
 function openFoodScannerModal(mealType = 'lunch') {
+  stopLiveCamera();
   pendingFoodDraft = null;
   selectedMealType = mealType || 'lunch';
 
@@ -290,6 +359,7 @@ function openFoodScannerModal(mealType = 'lunch') {
 }
 
 function closeFoodScannerModal() {
+  stopLiveCamera();
   document.getElementById('food-scanner-modal').classList.add('hidden');
 }
 
@@ -340,19 +410,15 @@ function compressImageFileToBase64(file) {
   });
 }
 
-async function handleFoodPhotoSelected(event) {
-  const file = event.target.files?.[0];
-  if (!file) return;
-
+async function processFoodBase64Photo(base64Url) {
   const statusEl = document.getElementById('food-scan-status');
   statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[14px]';
-  statusEl.textContent = 'Сжимаю фото и отправляю ИИ для оценки КБЖУ...';
+  statusEl.textContent = 'Отправляю фото ИИ для оценки КБЖУ...';
+
+  document.getElementById('food-preview-img').src = base64Url;
+  document.getElementById('food-preview-img-wrap').classList.remove('hidden');
 
   try {
-    const base64Url = await compressImageFileToBase64(file);
-    document.getElementById('food-preview-img').src = base64Url;
-    document.getElementById('food-preview-img-wrap').classList.remove('hidden');
-
     const hint = document.getElementById('food-res-name').value.trim();
     const res = await analyzeFoodImageAI(base64Url, hint);
 
@@ -372,6 +438,23 @@ async function handleFoodPhotoSelected(event) {
   } catch (err) {
     statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[14px]';
     statusEl.textContent = `Ошибка фото: ${err.message}. Впиши название и нажми «Авто-ИИ».`;
+  }
+}
+
+async function handleFoodPhotoSelected(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  const statusEl = document.getElementById('food-scan-status');
+  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[14px]';
+  statusEl.textContent = 'Сжимаю фото...';
+
+  try {
+    const base64Url = await compressImageFileToBase64(file);
+    await processFoodBase64Photo(base64Url);
+  } catch (err) {
+    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[14px]';
+    statusEl.textContent = err.message;
   }
 }
 

@@ -1,5 +1,5 @@
 // Клиент для обращения к Cloudflare Worker (текст + Vision распознавание фото блюд)
-const WORKER_URL = 'https://setlab-ai.sayloure19.workers.dev';
+const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
 
 async function callAI(messages, temperature = 0.4, customModel = null) {
   const payload = { messages, temperature };

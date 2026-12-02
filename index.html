@@ -255,7 +255,7 @@
     </section>
   </main>
 
-  <!-- МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, КАМЕРА, ГАЛЕРЕЯ + РУЧНОЙ ВВОД) -->
+ <!-- МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, ВСТРОЕННАЯ КАМЕРА, ГАЛЕРЕЯ + РУЧНОЙ ВВОД) -->
   <div id="food-scanner-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[90vh] overflow-y-auto no-scrollbar">
       <div class="flex items-center justify-between">
@@ -284,7 +284,7 @@
             <span class="text-base">✨</span>
             <span class="text-[11px] font-bold">Авто-ИИ</span>
           </button>
-          <button type="button" onclick="document.getElementById('food-camera-input').click()"
+          <button type="button" onclick="openLiveCamera()"
             class="py-3 px-2 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-emerald-500/40 text-emerald-400 flex flex-col items-center justify-center gap-1 transition">
             <span class="text-base">📷</span>
             <span class="text-[11px] font-bold">Камера</span>
@@ -297,6 +297,19 @@
         </div>
         <div class="text-[10px] text-zinc-500 mt-1.5 text-center">
           Впиши блюдо и нажми «Авто-ИИ», или сфоткай тарелку — ИИ сам оценит КБЖУ
+        </div>
+      </div>
+
+      <!-- Встроенный видоискатель камеры -->
+      <div id="live-camera-wrap" class="hidden bg-zinc-950 border border-emerald-500/40 rounded-2xl p-2 space-y-2">
+        <video id="live-camera-video" autoplay playsinline muted class="w-full max-h-56 object-cover rounded-xl bg-black"></video>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" onclick="captureLiveCameraPhoto()" class="py-2.5 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+            📸 Снять блюдо
+          </button>
+          <button type="button" onclick="stopLiveCamera()" class="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-bold">
+            Отмена
+          </button>
         </div>
       </div>
 
@@ -615,7 +628,7 @@
   <script src="js/exercises-db.js?v=18"></script>
   <script src="js/onboarding.js?v=18"></script>
   <script src="js/coach.js?v=18"></script>
-  <script src="js/nutrition.js?v=18"></script>
+  <script src="js/nutrition.js?v=19"></script>
   <script src="js/app.js?v=18"></script>
 </body>
 </html>
