@@ -1,4 +1,4 @@
-// Интерактивный чат-онбординг и конструктор планов SETLAB
+// Интерактивный чат-онбординг и конструктор планов SETLAB с полноценным откатом шагов
 
 const GOAL_ITEMS = [
   { id: 'lose_fat', label: 'Похудеть', icon: '📉' },
@@ -42,6 +42,7 @@ const WARMUP_LABELS = {
   skip: 'пропустить'
 };
 
+// История хранит объекты вида { step: 'schedule', feedCount: 14 }
 let obHistory = [];
 let obCurrentStep = 'mode';
 let obDraft = JSON.parse(JSON.stringify(state.profile));
@@ -124,7 +125,9 @@ function updateObProgress() {
   const idx = obCurrentStep === 'result_preview' ? flow.length - 1 : Math.max(flow.indexOf(obCurrentStep), 0);
   const pct = Math.min(Math.round(((idx + 1) / flow.length) * 100), 100);
   document.getElementById('ob-progress-line').style.width = `${pct}%`;
-  document.getElementById('ob-back-btn').classList.toggle('hidden', obHistory.length === 0 || obCurrentStep === 'result_preview');
+
+  const canGoBack = obHistory.length > 0 && obCurrentStep !== 'result_preview';
+  document.getElementById('ob-back-btn').classList.toggle('hidden', !canGoBack);
 
   const stageNames = {
     mode: 'Выбор формата',
@@ -148,11 +151,17 @@ function updateObProgress() {
 }
 
 function goToStep(nextStep, userAnswerText, coachQuestionText) {
+  const feed = document.getElementById('ob-chat-feed');
+  // Запоминаем точное количество сообщений в чате ДО добавления текущего ответа
+  obHistory.push({
+    step: obCurrentStep,
+    feedCount: feed ? feed.children.length : 0
+  });
+
   if (userAnswerText) addUserMsg(userAnswerText);
-  obHistory.push(obCurrentStep);
   obCurrentStep = nextStep;
   if (coachQuestionText) {
-    setTimeout(() => addCoachMsg(coachQuestionText), 120);
+    setTimeout(() => addCoachMsg(coachQuestionText), 100);
   }
   renderObStep(nextStep, true);
   haptic('light');
@@ -160,10 +169,30 @@ function goToStep(nextStep, userAnswerText, coachQuestionText) {
 
 function obGoBack() {
   if (obHistory.length === 0) return;
-  const prev = obHistory.pop();
-  obCurrentStep = prev;
-  renderObStep(prev, true);
+  const prevState = obHistory.pop();
+  const feed = document.getElementById('ob-chat-feed');
+
+  // Удаляем из чата ответ и следующий вопрос, относящиеся к отменённому шагу
+  if (feed && typeof prevState.feedCount === 'number') {
+    while (feed.children.length > prevState.feedCount) {
+      feed.removeChild(feed.lastElementChild);
+    }
+    feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+  }
+
+  obCurrentStep = prevState.step;
+  renderObStep(prevState.step, true);
   haptic('light');
+}
+
+function renderObBackFooterLink() {
+  if (obHistory.length === 0 || obCurrentStep === 'result_preview') return '';
+  return `
+    <button type="button" onclick="obGoBack()"
+      class="w-full pt-1 text-center text-[11px] text-zinc-400 hover:text-emerald-400 font-medium transition">
+      ← Вернуться к предыдущему вопросу
+    </button>
+  `;
 }
 
 function renderObStep(step, animate = true) {
@@ -174,6 +203,8 @@ function renderObStep(step, animate = true) {
     void box.offsetWidth;
     box.classList.add('animate-sheet');
   }
+
+  const backLink = renderObBackFooterLink();
 
   if (step === 'mode') {
     box.innerHTML = `
@@ -207,6 +238,7 @@ function renderObStep(step, animate = true) {
             <div class="text-[11px] text-zinc-500">Записывай упражнения по ходу занятия</div>
           </div>
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -230,6 +262,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitTodayFocus()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -248,6 +281,7 @@ function renderObStep(step, animate = true) {
             <span class="text-emerald-400 font-bold">${obDraft.experience === item.id ? '✓' : '›'}</span>
           </button>
         `).join('')}
+        ${backLink}
       </div>
     `;
     return;
@@ -255,14 +289,17 @@ function renderObStep(step, animate = true) {
 
   if (step === 'fitness') {
     box.innerHTML = `
-      <div class="grid grid-cols-2 gap-2.5">
-        ${FIT_ITEMS.map(item => `
-          <button onclick="pickFitness('${item.id}', '${item.title}')"
-            class="text-left p-3.5 rounded-2xl border transition ${obDraft.fitnessLevel === item.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
-            <div class="text-xs font-bold text-white">${item.title}</div>
-            <div class="text-[11px] text-zinc-400 mt-1">${item.sub}</div>
-          </button>
-        `).join('')}
+      <div class="space-y-2.5">
+        <div class="grid grid-cols-2 gap-2.5">
+          ${FIT_ITEMS.map(item => `
+            <button onclick="pickFitness('${item.id}', '${item.title}')"
+              class="text-left p-3.5 rounded-2xl border transition ${obDraft.fitnessLevel === item.id ? 'bg-emerald-500/15 border-emerald-500' : 'bg-zinc-900 border-zinc-800'}">
+              <div class="text-xs font-bold text-white">${item.title}</div>
+              <div class="text-[11px] text-zinc-400 mt-1">${item.sub}</div>
+            </button>
+          `).join('')}
+        </div>
+        ${backLink}
       </div>
     `;
     return;
@@ -295,6 +332,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitGoals()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -336,6 +374,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitBody()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -397,6 +436,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitLifestyle()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -419,6 +459,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitInjuries()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -471,6 +512,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitSchedule()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -497,6 +539,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitDuration()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -531,6 +574,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitEquipment()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить (${obDraft.equipment.length} выбрано) →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -549,6 +593,7 @@ function renderObStep(step, animate = true) {
             <p class="text-[11px] text-zinc-400 mt-1">${sp.sub}</p>
           </button>
         `).join('')}
+        ${backLink}
       </div>
     `;
     return;
@@ -592,6 +637,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitFinishing()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Продолжить →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -613,6 +659,7 @@ function renderObStep(step, animate = true) {
         <button onclick="submitNotes()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
           Показать чертёж плана →
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -659,6 +706,7 @@ function renderObStep(step, animate = true) {
           class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black tracking-wide shadow-lg shadow-emerald-950/40 transition">
           ✨ Сгенерировать план с ИИ
         </button>
+        ${backLink}
       </div>
     `;
     return;
@@ -796,7 +844,6 @@ async function swapPreviewExercise(dIdx, exIdx) {
       const baseR = Number(parsed.reps) || (exType === 'cardio' ? 15 : exType === 'plank' ? 45 : 10);
       const baseSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(parsed.setsCount) || 3, 2), 5);
 
-      // Обновляем упражнение во всех неделях сгенерированного плана
       generatedPreviewPlan.weeks.forEach((w, wIdx) => {
         const weekNum = wIdx + 1;
         const targetEx = w.days[dIdx]?.exercises?.[exIdx];
@@ -823,7 +870,6 @@ async function swapPreviewExercise(dIdx, exIdx) {
       haptic('medium');
     }
   } catch (e) {
-    // Игнорируем ошибку сети, оставляем прежнее упражнение
   } finally {
     previewSwappingKey = null;
     renderObStep('result_preview', false);
