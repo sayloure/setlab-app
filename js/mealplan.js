@@ -432,7 +432,7 @@ function renderMealPlanModal() {
     const mp = state.mealPlan;
     const days = mp.days || [];
     const activeDay = days[mealPlanSelectedDayIdx] || days[0];
-    const activeDayInfo = getMealPlanDayInfo(mp, mealPlanSelectedDayIdx);
+    const activeDayIАnfo = getMealPlanDayInfo(mp, mealPlanSelectedDayIdx);
 
     bodyHtml = `
       <div class="space-y-3.5 pb-10">
@@ -444,6 +444,7 @@ function renderMealPlanModal() {
           </div>
           ${mp.summary ? `<div class="text-[11px] text-zinc-300 leading-relaxed">${mp.summary}</div>` : ''}
         </div>
+        <div class="text-[10px] text-zinc-500">ℹ️ Цены ориентировочные, зависят от региона и акций в магазине</div>
 
         <div class="grid grid-cols-2 rounded-xl bg-[#13161c] border border-zinc-800 p-1 text-xs font-bold">
           <button onclick="setMealPlanViewTab('menu')" class="py-2 rounded-lg transition ${mealPlanViewTab === 'menu' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">
@@ -543,6 +544,9 @@ function renderMealPlanModal() {
                 `).join('')}
               </tbody>
             </table>
+          </div>
+          <div class="text-[10px] text-zinc-500 text-center px-2">
+            Цены рассчитаны ориентировочно — фактический чек зависит от региона, бренда и скидок
           </div>
         `}
 
