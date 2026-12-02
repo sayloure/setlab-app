@@ -648,3 +648,163 @@ function resetAutoMacroTargets() {
   renderNutritionTab();
   haptic('light');
 }
+
+// ================= ДНЕВНОЙ СОВЕТ НУТРИЦИОЛОГА И "ЧТО ДОЕСТЬ?" (ИИ) =================
+const dailyAiFoodSuggestions = {};
+
+function getActiveNutritionDateSafe() {
+  if (typeof selectedNutritionDate === 'string' && selectedNutritionDate) return selectedNutritionDate;
+  if (typeof currentNutritionDate === 'string' && currentNutritionDate) return currentNutritionDate;
+  if (typeof activeNutritionDate === 'string' && activeNutritionDate) return activeNutritionDate;
+  return typeof getTodayIsoDate === 'function' ? getTodayIsoDate() : new Date().toISOString().slice(0, 10);
+}
+
+function getDayNutritionBalance(dateIso) {
+  const targets = typeof calculateDailyMacroTargets === 'function'
+    ? calculateDailyMacroTargets()
+    : { calories: 2200, protein: 150, fat: 70, carbs: 220, waterMl: 2500 };
+
+  const entries = (state.nutritionLog || {})[dateIso] || [];
+  let cal = 0, prot = 0, fat = 0, carb = 0;
+  entries.forEach(item => {
+    cal += Number(item.calories) || 0;
+    prot += Number(item.protein) || 0;
+    fat += Number(item.fat) || 0;
+    carb += Number(item.carbs) || 0;
+  });
+
+  const water = Number((state.waterLog || {})[dateIso]) || 0;
+
+  return {
+    entries,
+    targets,
+    eaten: { cal: Math.round(cal), prot: Math.round(prot), fat: Math.round(fat), carb: Math.round(carb), water },
+    rem: {
+      cal: Math.round(targets.calories - cal),
+      prot: Math.round(targets.protein - prot),
+      fat: Math.round(targets.fat - fat),
+      carb: Math.round(targets.carbs - carb)
+    }
+  };
+}
+
+function buildInstantNutritionTip(balance) {
+  const { eaten, rem, targets } = balance;
+  if (eaten.cal === 0) {
+    return 'День ещё не заполнен. Начни с белкового завтрака (яйца, омлет, творог) — так проще закрыть норму белка без перебора по калориям.';
+  }
+  if (rem.cal < -150) {
+    return `Превышение нормы на ${Math.abs(rem.cal)} ккал. Не переживай — не урезай еду в ноль завтра, просто добавь воды и лёгкую прогулку.`;
+  }
+  if (rem.cal <= 150 && rem.prot <= 15) {
+    return 'Отличный баланс: дневная норма калорий и белка практически закрыта. Если захочется перекусить — лучше вода, чай или овощи.';
+  }
+  if (rem.prot >= 35 && rem.cal > 150) {
+    return `В запасе ~${rem.cal} ккал и ещё ${rem.prot} г белка. Сделай упор на нежирное мясо, рыбу, творог, яйца или протеин.`;
+  }
+  if (rem.fat <= 5 && rem.cal > 150) {
+    return `Жиры уже на лимите, но осталось ~${rem.cal} ккал. Добирай остаток нежирным белком и сложными углеводами (гречка, рис, фрукты, овощи).`;
+  }
+  const waterHint = (targets.waterMl && eaten.water < targets.waterMl * 0.5)
+    ? ' Не забывай про воду.'
+    : '';
+  return `Осталось ~${rem.cal} ккал (Б: ${Math.max(0, rem.prot)} г · Ж: ${Math.max(0, rem.fat)} г · У: ${Math.max(0, rem.carb)} г) — можно спокойно закрыть полноценным приёмом пищи.${waterHint}`;
+}
+
+function renderDailyNutritionTip() {
+  const card = document.getElementById('nutr-daily-tip-card');
+  if (!card) return;
+
+  const dateIso = getActiveNutritionDateSafe();
+  const balance = getDayNutritionBalance(dateIso);
+  const tipText = buildInstantNutritionTip(balance);
+  const cachedAi = dailyAiFoodSuggestions[dateIso];
+  const btnLabel = balance.rem.cal > 100 ? '✨ Что доесть под остаток КБЖУ?' : '✨ Совет нутрициолога на остаток дня';
+
+  card.innerHTML = `
+    <div class="flex items-center justify-between gap-2">
+      <div class="text-xs font-black uppercase tracking-wider text-white">💡 Совет на сегодня</div>
+      ${cachedAi ? `<button id="nutr-ai-suggest-btn" onclick="askAINutritionSuggestion('${dateIso}')" class="text-[10px] px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-emerald-400 font-bold">↻ Ещё варианты</button>` : ''}
+    </div>
+
+    <div class="text-[11px] text-zinc-300 leading-relaxed bg-zinc-950 border border-zinc-800/90 rounded-xl p-2.5">
+      ${tipText}
+    </div>
+
+    ${cachedAi ? `
+      <div class="space-y-1.5 animate-msg">
+        ${(cachedAi.options || []).map(opt => `
+          <div class="bg-zinc-950 border border-emerald-500/25 rounded-xl p-2.5 space-y-0.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white">${opt.title}</span>
+              <span class="text-[10px] text-emerald-400 font-semibold shrink-0">${opt.macros || ''}</span>
+            </div>
+            ${opt.desc ? `<div class="text-[11px] text-zinc-400 leading-snug">${opt.desc}</div>` : ''}
+          </div>
+        `).join('')}
+        ${cachedAi.tip ? `<div class="text-[11px] text-sky-300 bg-sky-500/10 border border-sky-500/20 rounded-xl p-2.5">🥗 ${cachedAi.tip}</div>` : ''}
+      </div>
+    ` : `
+      <button id="nutr-ai-suggest-btn" onclick="askAINutritionSuggestion('${dateIso}')"
+        class="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition">
+        ${btnLabel}
+      </button>
+    `}
+    <div id="nutr-ai-suggest-status" class="text-[10px] text-rose-400 text-center"></div>
+  `;
+}
+
+async function askAINutritionSuggestion(dateIso) {
+  const btn = document.getElementById('nutr-ai-suggest-btn');
+  const statusEl = document.getElementById('nutr-ai-suggest-status');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ ИИ подбирает варианты под остаток КБЖУ...';
+  }
+  if (statusEl) statusEl.textContent = '';
+
+  try {
+    const balance = getDayNutritionBalance(dateIso);
+    const eatenList = balance.entries.map(e => `${e.name} (${e.calories} ккал)`).join(', ') || 'пока ничего';
+    const goalText = typeof getGoalNamesText === 'function' ? getGoalNamesText() : 'Поддержание формы';
+
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: `Ты спортивный нутрициолог. Подбери 2-3 простых и доступных варианта еды/перекуса из обычных продуктов, которые идеально закроют остаток КБЖУ ученика на сегодня (если лимит уже закрыт или превышен — предложи лёгкий безопасный вариант или совет). Отвечай ТОЛЬКО валидным JSON:
+{
+  "options": [
+    {"title": "Короткое название блюда", "desc": "Простой состав и вес в граммах", "macros": "~320 ккал · Б 35 / Ж 6 / У 25"}
+  ],
+  "tip": "Короткий практичный совет на остаток дня (1 предложение)"
+}`
+      },
+      {
+        role: 'user',
+        content: `Цель: ${goalText}. Норма дня: ${balance.targets.calories} ккал (Б ${balance.targets.protein}, Ж ${balance.targets.fat}, У ${balance.targets.carbs}). Уже съедено: ${balance.eaten.cal} ккал (Б ${balance.eaten.prot}, Ж ${balance.eaten.fat}, У ${balance.eaten.carb}). Блюда сегодня: ${eatenList}. Осталось: ${balance.rem.cal} ккал (Б ${balance.rem.prot}г, Ж ${balance.rem.fat}г, У ${balance.rem.carb}г).`
+      }
+    ], 0.5);
+
+    dailyAiFoodSuggestions[dateIso] = {
+      options: Array.isArray(parsed?.options) ? parsed.options.slice(0, 3) : [],
+      tip: String(parsed?.tip || '')
+    };
+    renderDailyNutritionTip();
+    haptic('success');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `Ошибка: ${err.message}`;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '✨ Попробовать снова';
+    }
+  }
+}
+
+// Автоматически подключаем рендер подсказки к существующей renderNutritionTab
+if (typeof renderNutritionTab === 'function') {
+  const _origRenderNutritionTab = renderNutritionTab;
+  renderNutritionTab = function () {
+    _origRenderNutritionTab();
+    renderDailyNutritionTip();
+  };
+}

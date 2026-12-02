@@ -1,8 +1,9 @@
-// Модуль прогресса, анатомической карты мышц (основная + косвенная нагрузка) и восстановления SETLAB
+// Модуль прогресса, календаря недель, ИИ-разбора (тренер + нутрициолог + врач), веса и карты мышц SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
 let muscleMapScope = 'all'; // 'all' | 'plan'
-let selectedMuscleZoneId = null; // null = общая сводка без выделения конкретной мышцы
+let selectedMuscleZoneId = null;
+let progressWeekIndex = null; // null = автосинхронизация с текущей календарной неделей
 
 const MUSCLE_ZONES = [
   { id: 'chest', label: 'Грудь', group: 'upper', baseHours: 48 },
@@ -20,118 +21,29 @@ const MUSCLE_ZONES = [
   { id: 'calves', label: 'Икры', group: 'lower', baseHours: 36 }
 ];
 
-// Распределение нагрузки: primary = 1.0 (основная группа), secondary = 0.5 (косвенная нагрузка)
 const EXERCISE_BIOMECHANICS_RULES = [
-  {
-    keywords: ['жим лежа', 'жим лёжа', 'жим гантел', 'жим в тренажере', 'отжиман', 'кроссовер', 'бабочк', 'сведен', 'пуловер с гантел'],
-    primary: ['chest'],
-    secondary: ['shoulders', 'triceps']
-  },
-  {
-    keywords: ['брусь'],
-    primary: ['triceps', 'chest'],
-    secondary: ['shoulders']
-  },
-  {
-    keywords: ['армейск', 'жим стоя', 'жим сидя', 'жим штанги вверх', 'жим гантелей сидя', 'жим гантелей стоя', 'становой пресс'],
-    primary: ['shoulders'],
-    secondary: ['triceps', 'traps']
-  },
-  {
-    keywords: ['мах', 'разведен', 'протяжк', 'тяга к подбородк'],
-    primary: ['shoulders'],
-    secondary: ['traps']
-  },
-  {
-    keywords: ['face pull', 'лицу'],
-    primary: ['shoulders', 'traps'],
-    secondary: ['biceps']
-  },
-  {
-    keywords: ['шраг'],
-    primary: ['traps'],
-    secondary: ['forearms']
-  },
-  {
-    keywords: ['подтягиван', 'тяга верхнего', 'тяга вертикальн'],
-    primary: ['lats'],
-    secondary: ['biceps', 'traps', 'forearms']
-  },
-  {
-    keywords: ['тяга штанги в наклоне', 'тяга штанги к поясу', 'тяга гантели', 'тяга нижнего', 'тяга горизонтальн', 'тяга т-грифа'],
-    primary: ['lats', 'traps'],
-    secondary: ['biceps', 'lower_back', 'forearms']
-  },
-  {
-    keywords: ['румынск', 'мертв', 'мёртв'],
-    primary: ['hams', 'glutes'],
-    secondary: ['lower_back', 'forearms']
-  },
-  {
-    keywords: ['станов'],
-    primary: ['hams', 'glutes', 'lower_back'],
-    secondary: ['quads', 'traps', 'forearms']
-  },
-  {
-    keywords: ['гиперэкстенз', 'лодочк'],
-    primary: ['lower_back'],
-    secondary: ['glutes', 'hams']
-  },
-  {
-    keywords: ['присед', 'гоблет', 'фронтальн', 'гакк', 'жим ногами'],
-    primary: ['quads'],
-    secondary: ['glutes', 'lower_back']
-  },
-  {
-    keywords: ['выпад', 'болгарск', 'сплит-присед', 'шаг на тумбу'],
-    primary: ['quads', 'glutes'],
-    secondary: ['hams']
-  },
-  {
-    keywords: ['ягодичн', 'мост', 'отведен ног'],
-    primary: ['glutes'],
-    secondary: ['hams']
-  },
-  {
-    keywords: ['разгибани ног'],
-    primary: ['quads'],
-    secondary: []
-  },
-  {
-    keywords: ['сгибани ног'],
-    primary: ['hams'],
-    secondary: ['calves']
-  },
-  {
-    keywords: ['икр', 'носк'],
-    primary: ['calves'],
-    secondary: []
-  },
-  {
-    keywords: ['молот'],
-    primary: ['biceps', 'forearms'],
-    secondary: []
-  },
-  {
-    keywords: ['бицепс', 'сгибани рук', 'подъем на бицепс', 'подъём на бицепс', 'концентрирован'],
-    primary: ['biceps'],
-    secondary: ['forearms']
-  },
-  {
-    keywords: ['трицепс', 'французск', 'разгибани рук', 'разгибани на блоке'],
-    primary: ['triceps'],
-    secondary: []
-  },
-  {
-    keywords: ['предплеч', 'запяст', 'фермер'],
-    primary: ['forearms'],
-    secondary: []
-  },
-  {
-    keywords: ['пресс', 'планк', 'скручиван', 'подъем ног', 'подъём ног', 'велосипед', 'вакуум', 'ролик'],
-    primary: ['abs'],
-    secondary: []
-  }
+  { keywords: ['жим лежа', 'жим лёжа', 'жим гантел', 'жим в тренажере', 'отжиман', 'кроссовер', 'бабочк', 'сведен', 'пуловер с гантел'], primary: ['chest'], secondary: ['shoulders', 'triceps'] },
+  { keywords: ['брусь'], primary: ['triceps', 'chest'], secondary: ['shoulders'] },
+  { keywords: ['армейск', 'жим стоя', 'жим сидя', 'жим штанги вверх', 'жим гантелей сидя', 'жим гантелей стоя', 'становой пресс'], primary: ['shoulders'], secondary: ['triceps', 'traps'] },
+  { keywords: ['мах', 'разведен', 'протяжк', 'тяга к подбородк'], primary: ['shoulders'], secondary: ['traps'] },
+  { keywords: ['face pull', 'лицу'], primary: ['shoulders', 'traps'], secondary: ['biceps'] },
+  { keywords: ['шраг'], primary: ['traps'], secondary: ['forearms'] },
+  { keywords: ['подтягиван', 'тяга верхнего', 'тяга вертикальн'], primary: ['lats'], secondary: ['biceps', 'traps', 'forearms'] },
+  { keywords: ['тяга штанги в наклоне', 'тяга штанги к поясу', 'тяга гантели', 'тяга нижнего', 'тяга горизонтальн', 'тяга т-грифа'], primary: ['lats', 'traps'], secondary: ['biceps', 'lower_back', 'forearms'] },
+  { keywords: ['румынск', 'мертв', 'мёртв'], primary: ['hams', 'glutes'], secondary: ['lower_back', 'forearms'] },
+  { keywords: ['станов'], primary: ['hams', 'glutes', 'lower_back'], secondary: ['quads', 'traps', 'forearms'] },
+  { keywords: ['гиперэкстенз', 'лодочк'], primary: ['lower_back'], secondary: ['glutes', 'hams'] },
+  { keywords: ['присед', 'гоблет', 'фронтальн', 'гакк', 'жим ногами'], primary: ['quads'], secondary: ['glutes', 'lower_back'] },
+  { keywords: ['выпад', 'болгарск', 'сплит-присед', 'шаг на тумбу'], primary: ['quads', 'glutes'], secondary: ['hams'] },
+  { keywords: ['ягодичн', 'мост', 'отведен ног'], primary: ['glutes'], secondary: ['hams'] },
+  { keywords: ['разгибани ног'], primary: ['quads'], secondary: [] },
+  { keywords: ['сгибани ног'], primary: ['hams'], secondary: ['calves'] },
+  { keywords: ['икр', 'носк'], primary: ['calves'], secondary: [] },
+  { keywords: ['молот'], primary: ['biceps', 'forearms'], secondary: [] },
+  { keywords: ['бицепс', 'сгибани рук', 'подъем на бицепс', 'подъём на бицепс', 'концентрирован'], primary: ['biceps'], secondary: ['forearms'] },
+  { keywords: ['трицепс', 'французск', 'разгибани рук', 'разгибани на блоке'], primary: ['triceps'], secondary: [] },
+  { keywords: ['предплеч', 'запяст', 'фермер'], primary: ['forearms'], secondary: [] },
+  { keywords: ['пресс', 'планк', 'скручиван', 'подъем ног', 'подъём ног', 'велосипед', 'вакуум', 'ролик'], primary: ['abs'], secondary: [] }
 ];
 
 function getExerciseMuscleWeights(ex) {
@@ -141,9 +53,7 @@ function getExerciseMuscleWeights(ex) {
   for (const rule of EXERCISE_BIOMECHANICS_RULES) {
     if (rule.keywords.some(kw => text.includes(kw))) {
       rule.primary.forEach(id => { weights[id] = Math.max(weights[id] || 0, 1.0); });
-      rule.secondary.forEach(id => {
-        if (!weights[id]) weights[id] = 0.5;
-      });
+      rule.secondary.forEach(id => { if (!weights[id]) weights[id] = 0.5; });
       return weights;
     }
   }
@@ -166,7 +76,6 @@ function getExerciseMuscleWeights(ex) {
   return weights;
 }
 
-// Точные анатомические полигоны (спереди)
 const ANTERIOR_POLYGONS = [
   { zoneId: null, points: ['42.45 2.86 40 11.84 42.04 19.59 46.12 23.27 49.8 25.31 54.69 22.45 57.55 19.18 59.18 10.2 57.14 2.45 49.8 0'] },
   { zoneId: 'traps', points: [
@@ -227,7 +136,6 @@ const ANTERIOR_POLYGONS = [
   ]}
 ];
 
-// Точные анатомические полигоны (сзади)
 const POSTERIOR_POLYGONS = [
   { zoneId: null, points: ['50.64 0 45.96 0.85 40.85 5.53 40.43 12.77 45.11 20 55.74 20 59.15 13.62 59.57 4.68 55.74 1.28'] },
   { zoneId: 'traps', points: [
@@ -298,6 +206,34 @@ function setMuscleMapScope(scope) {
 
 function selectMuscleZone(zoneId) {
   selectedMuscleZoneId = (selectedMuscleZoneId === zoneId) ? null : zoneId;
+  renderProgressTab();
+  haptic('light');
+}
+
+// Автоопределение текущей календарной недели плана
+function getCalendarWeekIndex(plan) {
+  if (!plan || !Array.isArray(plan.weeks) || plan.weeks.length <= 1) return 0;
+  const todayIso = getTodayIsoDate();
+
+  for (let i = 0; i < plan.weeks.length; i++) {
+    const days = plan.weeks[i].days || [];
+    const dates = days.map(d => d.scheduledDate).filter(Boolean).sort();
+    if (dates.length > 0) {
+      const firstDate = dates[0];
+      const lastDate = dates[dates.length - 1];
+      if (todayIso >= firstDate && todayIso <= lastDate) return i;
+      if (todayIso < firstDate) return i;
+    }
+  }
+  return Math.min(state.activeWeek || 0, plan.weeks.length - 1);
+}
+
+function shiftProgressWeek(delta) {
+  const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+  if (!plan || !Array.isArray(plan.weeks)) return;
+  const maxIdx = plan.weeks.length - 1;
+  const cur = progressWeekIndex === null ? getCalendarWeekIndex(plan) : progressWeekIndex;
+  progressWeekIndex = Math.max(0, Math.min(maxIdx, cur + delta));
   renderProgressTab();
   haptic('light');
 }
@@ -400,7 +336,6 @@ function calculateMuscleAnalytics() {
     });
   });
 
-  // Учитываем уже выполненные подходы в активной незавершённой тренировке
   const activeDay = activePlanForScope?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
   if (activeDay && !activeDay.completed) {
     (activeDay.exercises || []).forEach(ex => {
@@ -483,6 +418,119 @@ function getRecoverySummaryForAI() {
   };
 }
 
+// Сводка питания за последние 7 дней (или за конкретную неделю) для ИИ-нутрициолога
+function getNutritionSummaryForAI(weekObj = null) {
+  const targets = typeof calculateDailyMacroTargets === 'function'
+    ? calculateDailyMacroTargets()
+    : { calories: 2200, protein: 150, fat: 70, carbs: 220, waterMl: 2500 };
+
+  const log = state.nutritionLog || {};
+  const waterLog = state.waterLog || {};
+  const loggedDates = Object.keys(log).filter(d => Array.isArray(log[d]) && log[d].length > 0).sort().slice(-7);
+
+  if (loggedDates.length === 0) {
+    return { loggedDays: 0, targets, note: 'Дневник питания за период не заполнялся' };
+  }
+
+  let sumCal = 0, sumProt = 0, sumFat = 0, sumCarb = 0, sumWater = 0;
+  loggedDates.forEach(dateIso => {
+    log[dateIso].forEach(item => {
+      sumCal += Number(item.calories) || 0;
+      sumProt += Number(item.protein) || 0;
+      sumFat += Number(item.fat) || 0;
+      sumCarb += Number(item.carbs) || 0;
+    });
+    sumWater += Number(waterLog[dateIso]) || 0;
+  });
+
+  const n = loggedDates.length;
+  return {
+    loggedDays: n,
+    avgCalories: Math.round(sumCal / n),
+    avgProtein: Math.round(sumProt / n),
+    avgFat: Math.round(sumFat / n),
+    avgCarbs: Math.round(sumCarb / n),
+    avgWaterMl: Math.round(sumWater / n),
+    targets
+  };
+}
+
+// Генерация комплексного ИИ-разбора недели (Тренер + Нутрициолог + Врач)
+async function generateWeeklyAISummary(weekIdx) {
+  const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+  const weekObj = plan?.weeks?.[weekIdx];
+  if (!weekObj) return;
+
+  const btn = document.getElementById('prog-ai-week-btn');
+  const statusEl = document.getElementById('prog-ai-week-status');
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '⏳ ИИ анализирует тренировки, питание и вес...';
+  }
+  if (statusEl) statusEl.textContent = '';
+
+  try {
+    const daysSummary = (weekObj.days || []).map(d => ({
+      day: d.dayName,
+      date: d.scheduledDate,
+      focus: d.focus,
+      status: d.completed ? 'completed' : d.skipped ? 'skipped' : 'planned',
+      rpe: d.summary?.rpe || null,
+      tonnage: d.summary?.tonnage || 0,
+      note: d.summary?.note || ''
+    }));
+
+    const nutritionSnap = getNutritionSummaryForAI(weekObj);
+    const recoverySnap = getRecoverySummaryForAI();
+    const weightSnap = typeof calcWeightAnalytics === 'function' ? calcWeightAnalytics() : null;
+
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: `Ты персональный фитнес-тренер, спортивный нутрициолог и врач ЛФК в одном лице.
+Проанализируй неделю ученика комплексно: тренировки, питание (КБЖУ и вода относительно цели), динамику веса тела, сон и восстановление мышц.
+Пиши конкретно, по делу и дружелюбно на русском. Отвечай ТОЛЬКО валидным JSON:
+{
+  "summary": "Общий итог недели (2-3 предложения: что сделали, как держим ритм)",
+  "nutritionAdvice": "Разбор питания и конкретный совет на каждый день по КБЖУ/воде",
+  "nextWeekFocus": "На что обратить внимание на следующей неделе в тренировках и восстановлении"
+}`
+      },
+      {
+        role: 'user',
+        content: `Цели: ${getGoalNamesText()}. Профиль: вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), сон ${state.profile.sleep}, травмы: ${state.profile.injuries || 'нет'}. Неделя ${weekObj.weekNumber} плана "${plan.title}": ${JSON.stringify(daysSummary)}. Питание: ${JSON.stringify(nutritionSnap)}. Восстановление: ${JSON.stringify(recoverySnap)}. Динамика веса: ${weightSnap ? `средний 7дн ${weightSnap.avg7} кг, изменение ${weightSnap.totalDelta} кг` : 'нет данных'}.`
+      }
+    ], 0.45);
+
+    weekObj.aiWeeklyReview = {
+      generatedAt: new Date().toLocaleDateString('ru-RU'),
+      summary: String(parsed.summary || 'Неделя проанализирована.'),
+      nutritionAdvice: String(parsed.nutritionAdvice || ''),
+      nextWeekFocus: String(parsed.nextWeekFocus || '')
+    };
+    saveState();
+    renderProgressTab();
+    haptic('success');
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `Ошибка: ${err.message}`;
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '✨ Сделать ИИ-разбор недели';
+    }
+  }
+}
+
+function quickLogProgressWeight() {
+  const inp = document.getElementById('prog-quick-weight-input');
+  const val = Number(inp?.value);
+  if (!val || val < 30 || val > 300) return;
+
+  addOrUpdateWeightPoint(getTodayIsoDate(), val, 'fasted');
+  inp.value = '';
+  renderAll();
+  haptic('success');
+}
+
 function calculateSingleWorkoutMuscleMap(exercises) {
   const loads = {};
   MUSCLE_ZONES.forEach(z => { loads[z.id] = 0; });
@@ -491,9 +539,7 @@ function calculateSingleWorkoutMuscleMap(exercises) {
     const setsCount = Number(ex.setsCount) || ex.setsDetail?.length || (ex.sets ? ex.sets.filter(s => s.done).length || ex.sets.length : 3);
     const weightsMap = getExerciseMuscleWeights(ex);
     Object.entries(weightsMap).forEach(([zoneId, roleWeight]) => {
-      if (loads[zoneId] !== undefined) {
-        loads[zoneId] += setsCount * roleWeight;
-      }
+      if (loads[zoneId] !== undefined) loads[zoneId] += setsCount * roleWeight;
     });
   });
 
@@ -613,13 +659,13 @@ function renderActivityRingsSvg(exPct, workPct, repsPct) {
   `;
 }
 
-function openWeekDayHistory(dayIdx) {
+function openWeekDayHistory(weekIdx, dayIdx) {
   const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
-  const dayObj = plan?.weeks?.[state.activeWeek]?.days?.[dayIdx];
+  const dayObj = plan?.weeks?.[weekIdx]?.days?.[dayIdx];
   if (!dayObj || !dayObj.completed) return;
 
   const histId = dayObj.summary?.historyId;
-  const expectedTitle = `Нед ${state.activeWeek + 1} · ${dayObj.dayName} (${dayObj.focus})`;
+  const expectedTitle = `Нед ${weekIdx + 1} · ${dayObj.dayName} (${dayObj.focus})`;
   let histIdx = -1;
 
   if (histId) {
@@ -637,10 +683,10 @@ function openWeekDayHistory(dayIdx) {
   }
 }
 
-function calculateStayActiveWeekStats() {
+function calculateWeekStatsByIndex(weekIdx) {
   const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
-  const currentWeek = plan?.weeks?.[state.activeWeek] || plan?.weeks?.[0];
-  const weekDays = currentWeek?.days || [];
+  const weekObj = plan?.weeks?.[weekIdx] || plan?.weeks?.[0];
+  const weekDays = weekObj?.days || [];
   const targetWorkouts = weekDays.length || state.profile?.frequency || 3;
 
   let doneWorkouts = 0;
@@ -659,11 +705,102 @@ function calculateStayActiveWeekStats() {
     }
   });
 
-  return { weekDays, targetWorkouts, doneWorkouts, totalExercises, totalReps };
+  return { weekObj, weekDays, targetWorkouts, doneWorkouts, totalExercises, totalReps };
+}
+
+function renderProgressWeightBlock() {
+  const todayIso = getTodayIsoDate();
+  const hasTodayWeight = (state.weightLog || []).some(w => w.date === todayIso);
+
+  const banner = document.getElementById('prog-weight-banner');
+  if (banner) {
+    banner.classList.toggle('hidden', hasTodayWeight);
+    const inp = document.getElementById('prog-quick-weight-input');
+    if (inp && !inp.value) inp.placeholder = String(state.profile?.weight || 80);
+  }
+
+  const card = document.getElementById('prog-weight-card');
+  if (!card || typeof calcWeightAnalytics !== 'function') return;
+
+  const analytics = calcWeightAnalytics();
+  const targetW = Number(state.profile?.targetWeight) || analytics.latest.weight;
+  const deltaSign = analytics.totalDelta > 0 ? '+' : '';
+  const points = analytics.sorted.slice(-14);
+
+  let chartHtml = '';
+  if (points.length < 2) {
+    chartHtml = `
+      <div class="text-center py-3 text-[11px] text-zinc-400">
+        Стартовый вес: <span class="text-white font-bold">${points[0].weight} кг</span> (${formatShortRuDate(points[0].date)}). Добавь следующий замер утром натощак для графика тренда.
+      </div>
+    `;
+  } else {
+    const W = 320, H = 96, padX = 16, padY = 16;
+    const weights = points.map(p => p.weight);
+    const minW = Math.min(...weights, targetW) - 0.8;
+    const maxW = Math.max(...weights, targetW) + 0.8;
+    const rangeW = Math.max(maxW - minW, 1);
+
+    const coords = points.map((p, i) => ({
+      x: Number((padX + (i / (points.length - 1)) * (W - padX * 2)).toFixed(1)),
+      y: Number((padY + ((maxW - p.weight) / rangeW) * (H - padY * 2)).toFixed(1)),
+      weight: p.weight
+    }));
+    const targetY = Number((padY + ((maxW - targetW) / rangeW) * (H - padY * 2)).toFixed(1));
+    const poly = coords.map(c => `${c.x},${c.y}`).join(' ');
+
+    chartHtml = `
+      <svg viewBox="0 0 ${W} ${H}" class="w-full h-24 overflow-visible">
+        <line x1="${padX}" y1="${targetY}" x2="${W - padX}" y2="${targetY}" stroke="#f59e0b" stroke-width="1" stroke-dasharray="4 4" opacity="0.6" />
+        <polyline fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${poly}" />
+        ${coords.map((c, idx) => `
+          <circle cx="${c.x}" cy="${c.y}" r="${idx === coords.length - 1 ? 3.5 : 2.5}" fill="#10b981" stroke="#090a0d" stroke-width="1.2" />
+          ${(idx === 0 || idx === coords.length - 1) ? `<text x="${c.x}" y="${c.y - 6}" text-anchor="middle" fill="#e4e4e7" font-size="9" font-weight="bold">${c.weight}</text>` : ''}
+        `).join('')}
+      </svg>
+    `;
+  }
+
+  card.innerHTML = `
+    <div class="flex items-center justify-between">
+      <div>
+        <div class="text-xs font-black uppercase tracking-wider text-white">Динамика веса</div>
+        <div class="text-[10px] text-zinc-400">Средний 7 дн: ${analytics.avg7} кг · Цель: ${targetW} кг</div>
+      </div>
+      <button onclick="openWeightModal()" class="text-[11px] px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold">
+        + Замер
+      </button>
+    </div>
+
+    <div class="grid grid-cols-3 gap-2 text-center">
+      <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+        <div class="text-[10px] text-zinc-500">Текущий</div>
+        <div class="text-xs font-bold text-white">${analytics.latest.weight} кг</div>
+      </div>
+      <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+        <div class="text-[10px] text-zinc-500">Изменение</div>
+        <div class="text-xs font-bold ${analytics.totalDelta === 0 ? 'text-zinc-300' : 'text-emerald-400'}">${deltaSign}${analytics.totalDelta} кг</div>
+      </div>
+      <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+        <div class="text-[10px] text-zinc-500">До цели</div>
+        <div class="text-xs font-bold text-amber-400">${Math.abs(Number((analytics.avg7 - targetW).toFixed(1)))} кг</div>
+      </div>
+    </div>
+
+    <div class="bg-zinc-950 border border-zinc-800/90 rounded-2xl p-2.5">${chartHtml}</div>
+  `;
 }
 
 function renderProgressTab() {
-  const weekStats = calculateStayActiveWeekStats();
+  const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+  const totalWeeks = plan?.weeks?.length || 1;
+  const calendarWeekIdx = getCalendarWeekIndex(plan);
+
+  if (progressWeekIndex === null || progressWeekIndex >= totalWeeks) {
+    progressWeekIndex = calendarWeekIdx;
+  }
+
+  const weekStats = calculateWeekStatsByIndex(progressWeekIndex);
   const analytics = calculateMuscleAnalytics();
   const activeZone = selectedMuscleZoneId
     ? analytics.zones.find(z => z.id === selectedMuscleZoneId) || null
@@ -672,14 +809,31 @@ function renderProgressTab() {
   const exPct = Math.min(100, Math.round((weekStats.totalExercises / Math.max(weekStats.targetWorkouts * 4, 1)) * 100));
   const workPct = Math.min(100, Math.round((weekStats.doneWorkouts / Math.max(weekStats.targetWorkouts, 1)) * 100));
   const repsPct = Math.min(100, Math.round((weekStats.totalReps / Math.max(weekStats.targetWorkouts * 120, 1)) * 100));
+  const todayIso = getTodayIsoDate();
 
-  // 1. Карточка «Эта неделя»
+  // 0. Вес и напоминание
+  renderProgressWeightBlock();
+
+  // 1. Карточка недели с календарной синхронизацией и стрелками ← / →
   const weekCard = document.getElementById('prog-week-card');
   if (weekCard) {
+    const isCurrentCalWeek = progressWeekIndex === calendarWeekIdx;
+    const canPrev = progressWeekIndex > 0;
+    const canNext = progressWeekIndex < totalWeeks - 1;
+
     weekCard.innerHTML = `
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-black uppercase tracking-wider text-white">Эта неделя</span>
-        <span class="text-[11px] text-zinc-400">Неделя ${state.activeWeek + 1}</span>
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <span class="text-xs font-black uppercase tracking-wider text-white">${isCurrentCalWeek ? 'Эта неделя' : `Неделя ${progressWeekIndex + 1}`}</span>
+          <span class="text-[10px] text-zinc-500 ml-1.5">${plan?.title || ''}</span>
+        </div>
+        ${totalWeeks > 1 ? `
+          <div class="flex items-center gap-1.5">
+            <button onclick="shiftProgressWeek(-1)" ${!canPrev ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs disabled:opacity-30">←</button>
+            <span class="text-[11px] font-bold text-zinc-300 min-w-[54px] text-center">Нед ${progressWeekIndex + 1}/${totalWeeks}</span>
+            <button onclick="shiftProgressWeek(1)" ${!canNext ? 'disabled' : ''} class="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs disabled:opacity-30">→</button>
+          </div>
+        ` : `<span class="text-[11px] text-zinc-400">Разовая</span>`}
       </div>
 
       <div class="flex items-center gap-4">
@@ -701,26 +855,70 @@ function renderProgressTab() {
       </div>
 
       <div class="flex items-center justify-center gap-4 pt-1">
-        ${weekStats.weekDays.map((d, dIdx) => `
-          <button type="button" ${d.completed ? `onclick="openWeekDayHistory(${dIdx})"` : ''}
-            class="flex flex-col items-center gap-1 ${d.completed ? 'cursor-pointer active:scale-95 transition' : 'cursor-default'}">
-            <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black transition ${
-              d.completed
-                ? 'bg-emerald-500 text-zinc-950 shadow-md shadow-emerald-950/40'
-                : d.skipped
-                  ? 'bg-zinc-900 border border-zinc-700 text-zinc-500'
-                  : 'border border-dashed border-zinc-600 text-zinc-500'
-            }">
-              ${d.completed ? '✓' : d.skipped ? '–' : ''}
-            </div>
-            <span class="text-[10px] uppercase font-semibold ${d.completed ? 'text-emerald-400' : 'text-zinc-400'}">${d.dayName}</span>
-          </button>
-        `).join('')}
+        ${weekStats.weekDays.map((d, dIdx) => {
+          const isToday = d.scheduledDate === todayIso;
+          return `
+            <button type="button" ${d.completed ? `onclick="openWeekDayHistory(${progressWeekIndex}, ${dIdx})"` : ''}
+              class="flex flex-col items-center gap-1 ${d.completed ? 'cursor-pointer active:scale-95 transition' : 'cursor-default'}">
+              <div class="w-9 h-9 rounded-full flex items-center justify-center text-xs font-black transition ${
+                d.completed
+                  ? 'bg-emerald-500 text-zinc-950 shadow-md shadow-emerald-950/40'
+                  : d.skipped
+                    ? 'bg-zinc-900 border border-zinc-700 text-zinc-500'
+                    : isToday
+                      ? 'border-2 border-emerald-400 text-emerald-400 bg-emerald-500/10'
+                      : 'border border-dashed border-zinc-600 text-zinc-500'
+              }">
+                ${d.completed ? '✓' : d.skipped ? '–' : isToday ? '●' : ''}
+              </div>
+              <span class="text-[10px] uppercase font-semibold ${d.completed || isToday ? 'text-emerald-400' : 'text-zinc-400'}">${d.dayName}</span>
+            </button>
+          `;
+        }).join('')}
       </div>
     `;
   }
 
-  // 2. Карточка «Карта мышц»: фильтр планов + 3 режима (Неделя | 4 недели | Восстановление)
+  // 2. Карточка комплексного ИИ-разбора недели (Тренер + Нутрициолог + Врач)
+  const aiWeekCard = document.getElementById('prog-ai-weekly-card');
+  if (aiWeekCard && weekStats.weekObj) {
+    const rev = weekStats.weekObj.aiWeeklyReview;
+    aiWeekCard.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="text-xs font-black uppercase tracking-wider text-white">🤖 ИИ-разбор · Неделя ${progressWeekIndex + 1}</div>
+          <div class="text-[10px] text-zinc-400">Тренировки + питание + восстановление + вес</div>
+        </div>
+        ${rev ? `<button id="prog-ai-week-btn" onclick="generateWeeklyAISummary(${progressWeekIndex})" class="text-[10px] px-2.5 py-1 rounded-lg bg-zinc-900 border border-zinc-800 text-emerald-400 font-bold">↻ Обновить</button>` : ''}
+      </div>
+
+      ${rev ? `
+        <div class="space-y-2 text-[11px] leading-relaxed">
+          <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-zinc-200">
+            <span class="text-emerald-400 font-bold">Итог:</span> ${rev.summary}
+          </div>
+          ${rev.nutritionAdvice ? `
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-zinc-200">
+              <span class="text-sky-400 font-bold">Питание:</span> ${rev.nutritionAdvice}
+            </div>
+          ` : ''}
+          ${rev.nextWeekFocus ? `
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5 text-zinc-200">
+              <span class="text-amber-400 font-bold">Фокус дальше:</span> ${rev.nextWeekFocus}
+            </div>
+          ` : ''}
+        </div>
+      ` : `
+        <button id="prog-ai-week-btn" onclick="generateWeeklyAISummary(${progressWeekIndex})"
+          class="w-full py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 text-xs font-bold transition">
+          ✨ Сделать ИИ-разбор недели (тренировки + питание)
+        </button>
+      `}
+      <div id="prog-ai-week-status" class="text-[10px] text-rose-400 text-center"></div>
+    `;
+  }
+
+  // 3. Карточка «Карта мышц»
   const recoveryCard = document.getElementById('prog-recovery-card');
   if (recoveryCard) {
     const isRec = muscleMapMode === 'recovery';
@@ -875,7 +1073,6 @@ function renderProgressTab() {
 
       ${detailsBlockHtml}
 
-      <!-- Общая сводка готовности + общий таймер восстановления -->
       <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div>
@@ -911,7 +1108,7 @@ function renderProgressTab() {
     `;
   }
 
-  // 3. Лучшие рабочие веса (учитывают фильтр: Все планы / Этот план)
+  // 4. Лучшие рабочие веса
   const recordsCard = document.getElementById('prog-records-card');
   if (recordsCard) {
     const activePlanForRecords = typeof getActivePlan === 'function' ? getActivePlan() : null;

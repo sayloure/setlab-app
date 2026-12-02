@@ -1163,7 +1163,7 @@ async function runPlanGeneration() {
 
     const newPlan = {
       id: `plan_${Date.now()}`,
-      title: String(parsed.planTitle || (isToday ? `Тренировка · ${todayFocusInput}` : 'Персональный цикл (4 нед.)')),
+      title: `${GOAL_ITEMS.find(g => g.id === state.profile.goals?.[0])?.label || 'Тренировки'} · ${state.profile.frequency} дн/нед`,
       type: isToday ? 'today' : 'plan',
       createdAt: new Date().toLocaleDateString('ru-RU'),
       startDate: `${mondayBase.getFullYear()}-${String(mondayBase.getMonth() + 1).padStart(2, '0')}-${String(mondayBase.getDate()).padStart(2, '0')}`,

@@ -2166,4 +2166,5 @@ if (!state.onboarded || !state.plans || state.plans.length === 0) {
   openOnboarding(false, 'mode');
 } else {
   renderAll();
+  switchTab('progress');
 }
