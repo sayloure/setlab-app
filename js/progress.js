@@ -1,4 +1,4 @@
-// Модуль прогресса, детальной карты мышц (13 групп) и восстановления SETLAB
+// Модуль прогресса, анатомической карты мышц (полигоны react-body-highlighter) и восстановления SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
 let muscleMapScope = 'all'; // 'all' | 'plan'
@@ -18,6 +18,124 @@ const MUSCLE_ZONES = [
   { id: 'glutes', label: 'Ягодицы', group: 'lower', baseHours: 72, keywords: ['ягодиц', 'мост', 'присед', 'выпад', 'румынск', 'станов', 'болгарск'] },
   { id: 'hams', label: 'Бицепс бедра', group: 'lower', baseHours: 72, keywords: ['бицепс бедра', 'задн', 'румынск', 'станов', 'сгибани ног'] },
   { id: 'calves', label: 'Икры', group: 'lower', baseHours: 36, keywords: ['икр', 'носк', 'подъем на носк', 'подъём на носк'] }
+];
+
+// Точные анатомические полигоны (спереди)
+const ANTERIOR_POLYGONS = [
+  { zoneId: null, points: ['42.45 2.86 40 11.84 42.04 19.59 46.12 23.27 49.8 25.31 54.69 22.45 57.55 19.18 59.18 10.2 57.14 2.45 49.8 0'] },
+  { zoneId: 'traps', points: [
+    '55.51 23.67 50.61 33.47 50.61 39.18 61.63 40 70.61 44.9 69.39 36.73 63.27 35.1 58.37 30.61',
+    '28.98 44.9 30.2 37.14 36.33 35.1 41.22 30.2 44.49 24.49 48.98 33.88 48.57 39.18 37.96 39.59'
+  ]},
+  { zoneId: 'shoulders', points: [
+    '78.37 53.06 79.59 47.76 79.18 41.22 75.92 37.96 71.02 36.33 72.24 42.86 71.43 47.35',
+    '28.16 47.35 21.22 53.06 20 47.76 20.41 40.82 24.49 37.14 28.57 37.14 26.94 43.27'
+  ]},
+  { zoneId: 'chest', points: [
+    '51.84 41.63 51.02 55.1 57.96 57.96 67.76 55.51 70.61 47.35 62.04 41.63',
+    '29.8 46.53 31.43 55.51 40.82 57.96 48.16 55.1 47.76 42.04 37.55 42.04'
+  ]},
+  { zoneId: 'biceps', points: [
+    '16.73 68.16 17.96 71.43 22.86 66.12 28.98 53.88 27.76 49.39 20.41 55.92',
+    '71.43 49.39 70.2 54.69 76.33 66.12 81.63 71.84 82.86 68.98 78.78 55.51'
+  ]},
+  { zoneId: 'triceps', points: [
+    '69.39 55.51 69.39 61.63 75.92 72.65 77.55 70.2 75.51 67.35',
+    '22.45 69.39 29.8 55.51 29.8 60.82 22.86 73.06'
+  ]},
+  { zoneId: 'forearms', points: [
+    '6.12 88.57 10.2 75.1 14.69 70.2 16.33 74.29 19.18 73.47 4.49 97.55 0 100',
+    '84.49 69.8 83.27 73.47 80 73.06 95.1 98.37 100 100.41 93.47 89.39 89.8 76.33',
+    '77.55 72.24 77.55 77.55 80.41 84.08 85.31 89.8 92.24 101.22 94.69 99.59',
+    '6.94 101.22 13.47 90.61 18.78 84.08 21.63 77.14 21.22 71.84 4.9 98.78'
+  ]},
+  { zoneId: 'abs', points: [
+    '68.57 63.27 67.35 57.14 58.78 59.59 60 64.08 60.41 83.27 65.71 78.78 66.53 69.8',
+    '33.88 78.37 33.06 71.84 31.02 63.27 32.24 57.14 40.82 59.18 39.18 63.27 39.18 83.67',
+    '56.33 59.18 57.96 64.08 58.37 77.96 58.37 92.65 56.33 98.37 55.1 104.08 51.43 107.76 51.02 84.49 50.61 67.35 51.02 57.14',
+    '43.67 58.78 48.57 57.14 48.98 67.35 48.57 84.49 48.16 107.35 44.49 103.67 40.82 91.43 40.82 78.37 41.22 64.49'
+  ]},
+  { zoneId: 'glutes', points: [
+    '52.65 110.2 54.29 124.9 60 110.2 62.04 100 64.9 94.29 60 92.65 56.73 104.49',
+    '47.76 110.61 44.9 125.31 42.04 115.92 40.41 113.06 39.59 107.35 37.96 102.45 34.69 93.88 39.59 92.24 41.63 99.18 43.67 105.31'
+  ]},
+  { zoneId: 'quads', points: [
+    '34.69 98.78 37.14 108.16 37.14 127.76 34.29 137.14 31.02 132.65 29.39 120 28.16 111.43 29.39 100.82 32.24 94.69',
+    '63.27 105.71 64.49 100 66.94 94.69 70.2 101.22 71.02 111.84 68.16 133.06 65.31 137.55 62.45 128.57 62.04 111.43',
+    '38.78 129.39 38.37 112.24 41.22 118.37 44.49 129.39 42.86 135.1 40 146.12 36.33 146.53 35.51 140',
+    '59.59 145.71 55.51 128.98 60.82 113.88 61.22 130.2 64.08 139.59 62.86 146.53',
+    '32.65 138.37 26.53 145.71 25.71 136.73 25.71 127.35 26.94 114.29 29.39 133.47',
+    '71.84 113.06 73.88 124.08 73.88 140.41 72.65 145.71 66.53 138.37 70.2 133.47'
+  ]},
+  { zoneId: null, points: [
+    '33.88 140 34.69 143.27 35.51 147.35 36.33 151.02 35.1 156.73 29.8 156.73 27.35 152.65 27.35 147.35 30.2 144.08',
+    '65.71 140 72.24 147.76 72.24 152.24 69.8 157.14 64.9 156.73 62.86 151.02',
+    '71.5 199.5 72.65 196.8 79.59 196.8 80.5 199.5 79.2 202.5 76.5 204.5 73.2 204.5 71.8 202.5',
+    '19 199.5 20.82 196.8 26.94 196.8 28.5 199.5 27.2 202.5 24 204.5 21.5 204.5 20 202.5'
+  ]},
+  { zoneId: 'calves', points: [
+    '71.43 160.41 73.47 153.47 76.73 161.22 79.59 167.76 78.37 187.76 79.59 195.51 74.69 195.51',
+    '24.9 194.69 27.76 164.9 28.16 160.41 26.12 154.29 24.9 157.55 22.45 161.63 20.82 167.76 22.04 188.16 20.82 195.51',
+    '72.65 195.1 69.8 159.18 65.31 158.37 64.08 162.45 64.08 165.31 65.71 177.14',
+    '35.51 158.37 35.92 162.45 35.92 166.94 35.1 172.24 35.1 176.73 32.24 182.04 30.61 187.35 26.94 194.69 27.35 187.76 28.16 180.41 28.57 175.51 28.98 169.8 29.8 164.08 30.2 158.78'
+  ]}
+];
+
+// Точные анатомические полигоны (сзади)
+const POSTERIOR_POLYGONS = [
+  { zoneId: null, points: ['50.64 0 45.96 0.85 40.85 5.53 40.43 12.77 45.11 20 55.74 20 59.15 13.62 59.57 4.68 55.74 1.28'] },
+  { zoneId: 'traps', points: [
+    '44.68 21.7 47.66 21.7 47.23 38.3 47.66 64.68 38.3 53.19 35.32 40.85 31.06 36.6 39.15 33.19 43.83 27.23',
+    '52.34 21.7 55.74 21.7 56.6 27.23 60.85 32.77 68.94 36.6 64.68 40.43 61.7 53.19 52.34 64.68 53.19 38.3'
+  ]},
+  { zoneId: 'shoulders', points: [
+    '29.36 37.02 22.98 39.15 17.45 44.26 18.3 53.62 24.26 49.36 27.23 46.38',
+    '71.06 37.02 78.3 39.57 82.55 44.68 81.7 53.62 74.89 48.94 72.34 45.11'
+  ]},
+  { zoneId: 'lats', points: [
+    '31.06 38.72 28.09 48.94 28.51 55.32 34.04 75.32 47.23 71.06 47.23 66.38 36.6 54.04 33.62 41.28',
+    '68.94 38.72 71.91 49.36 71.49 56.17 65.96 75.32 52.77 71.06 52.77 66.38 63.4 54.47 66.38 41.7'
+  ]},
+  { zoneId: 'triceps', points: [
+    '26.81 49.79 17.87 55.74 14.47 72.34 16.6 81.7 21.7 63.83 26.81 55.74',
+    '73.62 50.21 82.13 55.74 85.96 73.19 83.4 82.13 77.87 62.98 73.19 55.74',
+    '26.81 58.3 26.81 68.51 22.98 75.32 19.15 77.45 22.55 65.53',
+    '72.77 58.3 77.02 64.68 80.43 77.45 76.6 75.32 72.77 68.94'
+  ]},
+  { zoneId: 'lower_back', points: [
+    '47.66 72.77 34.47 77.02 35.32 83.4 49.36 102.13 46.81 82.98',
+    '52.34 72.77 65.53 77.02 64.68 83.4 50.64 102.13 53.19 83.83'
+  ]},
+  { zoneId: 'forearms', points: [
+    '86.38 75.74 91.06 83.4 93.19 94.04 100 106.38 96.17 104.26 88.09 89.36 84.26 83.83',
+    '13.62 75.74 8.94 83.83 6.81 93.62 0 106.38 3.83 104.26 12.34 88.51 15.74 82.98',
+    '81.28 79.57 77.45 77.87 79.15 84.68 91.06 103.83 93.19 108.94 94.47 104.68',
+    '18.72 79.57 22.13 77.87 20.85 84.26 9.36 102.98 6.81 108.51 5.11 104.68'
+  ]},
+  { zoneId: 'glutes', points: [
+    '44.68 99.57 30.21 108.51 29.79 118.72 31.49 125.96 47.23 121.28 49.36 114.89',
+    '55.32 99.15 51.06 114.47 52.34 120.85 68.09 125.96 69.79 119.15 69.36 108.51'
+  ]},
+  { zoneId: 'hams', points: [
+    '48.09 122.98 44.68 122.98 41.28 125.53 45.11 144.26 48.51 135.74 48.94 129.36',
+    '51.91 122.55 55.74 123.4 59.15 125.96 54.89 144.26 51.91 136.17 51.06 129.36',
+    '28.94 122.13 31.06 129.36 36.6 125.96 35.32 135.32 34.47 150.21 29.36 158.3 28.94 146.81 27.66 141.28 27.23 131.49',
+    '71.49 121.7 69.36 128.94 63.83 125.96 65.53 136.6 66.38 150.21 71.06 158.3 71.49 147.66 72.77 142.13 73.62 131.91',
+    '38.72 125.53 44.26 145.96 40.43 166.81 36.17 152.77 37.02 135.32',
+    '61.7 125.53 63.4 136.17 64.26 153.19 60 166.81 56.17 146.38'
+  ]},
+  { zoneId: null, points: [
+    '34.47 153.19 31.06 159.15 33.62 166.38 37.45 162.55',
+    '66.38 153.62 62.98 162.98 66.81 166.38 69.36 159.15'
+  ]},
+  { zoneId: 'calves', points: [
+    '29.36 160.43 28.51 167.23 24.68 179.57 23.83 192.77 25.53 197.02 28.51 193.19 29.79 180 31.91 171.06 31.91 166.81',
+    '37.45 165.11 35.32 167.66 33.19 171.91 31.06 180.43 30.21 191.91 34.04 200 38.72 190.64 39.15 168.94',
+    '62.98 165.11 61.28 168.51 61.7 190.64 66.38 199.57 70.64 191.91 68.94 179.57 66.81 170.21',
+    '70.64 160.43 72.34 168.51 75.74 179.15 76.6 192.77 74.47 196.6 72.34 193.62 70.64 179.57 68.09 168.09',
+    '28.51 195.74 30.21 195.74 33.62 201.7 30.64 220 28.51 213.62 26.81 198.3',
+    '69.79 195.74 71.91 195.74 73.62 198.3 71.91 213.19 70.21 219.57 67.23 202.13'
+  ]}
 ];
 
 function setMuscleMapMode(mode) {
@@ -50,7 +168,6 @@ function parseHistoryTimestamp(h, fallbackIdx) {
   return Date.now() - Math.max(1, fallbackIdx * 24) * 3600000;
 }
 
-// Средний коэффициент тяжести упражнения по оценкам подходов (easy / good / hard)
 function getExerciseRpeMultiplier(ex, sessionRpe) {
   const sessionMult = sessionRpe === 'hard' ? 1.2 : sessionRpe === 'easy' ? 0.8 : 1.0;
   const sets = ex.setsDetail || (ex.sets ? ex.sets.filter(s => s.done) : null);
@@ -64,7 +181,6 @@ function getExerciseRpeMultiplier(ex, sessionRpe) {
   return Number(((exMult * 0.7) + (sessionMult * 0.3)).toFixed(2));
 }
 
-// Расчёт нагрузки за 1 неделю, за 4 недели и реального восстановления (по всем тренировкам за 5 дней)
 function calculateMuscleAnalytics() {
   const sleepHoursMap = { '<5ч': 4.5, '5-6ч': 5.5, '6-7ч': 6.5, '7-8ч': 7.5, '8+ч': 8.5 };
   const sleepH = sleepHoursMap[state.profile?.sleep] || 7.5;
@@ -124,7 +240,6 @@ function calculateMuscleAnalytics() {
     });
   });
 
-  // Учитываем уже выполненные подходы в активной незавершённой тренировке
   const activeDay = activePlanForScope?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
   if (activeDay && !activeDay.completed) {
     (activeDay.exercises || []).forEach(ex => {
@@ -200,7 +315,6 @@ function calculateMuscleAnalytics() {
   };
 }
 
-// Компактная сводка восстановления для передачи в ИИ-тренер при адаптации плана
 function getRecoverySummaryForAI() {
   const analytics = calculateMuscleAnalytics();
   return {
@@ -216,7 +330,6 @@ function getRecoverySummaryForAI() {
   };
 }
 
-// Расчёт карты нагрузки для ОДНОЙ конкретной тренировки (для журнала и сводки дня)
 function calculateSingleWorkoutMuscleMap(exercises) {
   const counts = {};
   MUSCLE_ZONES.forEach(z => { counts[z.id] = 0; });
@@ -241,110 +354,65 @@ function calculateSingleWorkoutMuscleMap(exercises) {
 }
 
 function getZoneStyle(zone, mode, isSelected) {
-  let fill = '#1a202c';
-  let opacity = 0.92;
-  let stroke = '#2a3344';
+  let fill = '#222938';
+  let opacity = 0.95;
+  let stroke = '#11151c';
 
   if (mode === 'week' || mode === 'month') {
     const sets = mode === 'month' ? zone.monthSets : zone.weekSets;
     const intensity = mode === 'month' ? zone.monthIntensity : zone.weekIntensity;
     if (sets > 0) {
-      if (intensity < 0.38) { fill = '#1d4ed8'; opacity = 0.65; stroke = '#3b82f6'; }
-      else if (intensity < 0.72) { fill = '#3b82f6'; opacity = 0.85; stroke = '#60a5fa'; }
-      else { fill = '#60a5fa'; opacity = 0.98; stroke = '#93c5fd'; }
+      if (intensity < 0.38) { fill = '#1d4ed8'; opacity = 0.78; stroke = '#3b82f6'; }
+      else if (intensity < 0.72) { fill = '#3b82f6'; opacity = 0.9; stroke = '#60a5fa'; }
+      else { fill = '#60a5fa'; opacity = 1; stroke = '#93c5fd'; }
     }
   } else {
-    if (zone.readiness < 50) { fill = '#ef4444'; opacity = 0.82; stroke = '#f87171'; }
-    else if (zone.readiness < 80) { fill = '#f59e0b'; opacity = 0.75; stroke = '#fbbf24'; }
-    else { fill = '#10b981'; opacity = 0.42; stroke = '#34d399'; }
+    if (zone.readiness < 50) { fill = '#ef4444'; opacity = 0.88; stroke = '#f87171'; }
+    else if (zone.readiness < 80) { fill = '#f59e0b'; opacity = 0.82; stroke = '#fbbf24'; }
+    else { fill = '#10b981'; opacity = 0.45; stroke = '#34d399'; }
   }
 
-  return `fill="${fill}" fill-opacity="${opacity}" stroke="${isSelected ? '#ffffff' : stroke}" stroke-width="${isSelected ? '1.8' : '0.9'}"`;
+  return `fill="${fill}" fill-opacity="${opacity}" stroke="${isSelected ? '#ffffff' : stroke}" stroke-width="${isSelected ? '1.3' : '0.6'}" stroke-linejoin="round"`;
 }
 
-// Детализированный анатомический силуэт (Спереди + Сзади, 13 групп мышц)
-function renderDualAnatomicalSvg(zonesList, mode = 'week', interactive = true, maxWidthClass = 'max-w-[144px]') {
+function buildPolygonsHtml(polyGroups, zMap, mode, interactive) {
+  return polyGroups.map(group => {
+    if (!group.zoneId) {
+      return group.points.map(pts =>
+        `<polygon points="${pts}" fill="#1a202c" stroke="#2c3545" stroke-width="0.6" stroke-linejoin="round" />`
+      ).join('');
+    }
+    const z = zMap[group.zoneId] || { readiness: 100, weekSets: 0, weekIntensity: 0, monthSets: 0, monthIntensity: 0 };
+    const isSel = interactive && group.zoneId === selectedMuscleZoneId;
+    const clickAttr = interactive ? `onclick="selectMuscleZone('${group.zoneId}')" class="cursor-pointer transition-opacity hover:opacity-90"` : '';
+    const styleAttr = getZoneStyle(z, mode, isSel);
+
+    return group.points.map(pts =>
+      `<polygon points="${pts}" ${clickAttr} ${styleAttr} />`
+    ).join('');
+  }).join('');
+}
+
+// Анатомический силуэт (Спереди + Сзади) из полигонов react-body-highlighter
+function renderDualAnatomicalSvg(zonesList, mode = 'week', interactive = true, maxWidthClass = 'max-w-[140px]') {
   const zMap = {};
   zonesList.forEach(z => { zMap[z.id] = z; });
 
-  const attr = id => {
-    const z = zMap[id] || { readiness: 100, weekSets: 0, weekIntensity: 0, monthSets: 0, monthIntensity: 0 };
-    const isSel = interactive && id === selectedMuscleZoneId;
-    const clickAttr = interactive ? `onclick="selectMuscleZone('${id}')" class="cursor-pointer transition-all"` : '';
-    return `${clickAttr} ${getZoneStyle(z, mode, isSel)}`;
-  };
+  const anteriorHtml = buildPolygonsHtml(ANTERIOR_POLYGONS, zMap, mode, interactive);
+  const posteriorHtml = buildPolygonsHtml(POSTERIOR_POLYGONS, zMap, mode, interactive);
 
   return `
     <div class="grid grid-cols-2 gap-2 items-center">
-      <!-- СПЕРЕДИ -->
       <div class="text-center">
         <div class="text-[9px] uppercase tracking-widest text-zinc-500 font-bold mb-1">Спереди</div>
-        <svg viewBox="0 0 160 280" class="w-full ${maxWidthClass} mx-auto select-none">
-          <path d="M80 12 C70 12 67 22 68 32 C69 39 74 43 80 43 C86 43 91 39 92 32 C93 22 90 12 80 12 Z" fill="#1e2430" stroke="#334155" stroke-width="1"/>
-          <path d="M73 42 L87 42 L89 52 L71 52 Z" fill="#181e29"/>
-
-          <path d="M71 48 L56 54 L63 59 L74 53 Z" ${attr('traps')}/>
-          <path d="M89 48 L104 54 L97 59 L86 53 Z" ${attr('traps')}/>
-
-          <path d="M55 54 C44 56 39 65 40 77 L51 74 L56 60 Z" ${attr('shoulders')}/>
-          <path d="M105 54 C116 56 121 65 120 77 L109 74 L104 60 Z" ${attr('shoulders')}/>
-
-          <path d="M57 57 L79 56 L79 81 C68 83 58 79 54 72 Z" ${attr('chest')}/>
-          <path d="M103 57 L81 56 L81 81 C92 83 102 79 106 72 Z" ${attr('chest')}/>
-
-          <path d="M40 78 L51 76 L49 108 L38 106 Z" ${attr('biceps')}/>
-          <path d="M120 78 L109 76 L111 108 L122 106 Z" ${attr('biceps')}/>
-
-          <path d="M38 108 L48 109 L38 144 L31 142 Z" ${attr('forearms')}/>
-          <path d="M122 108 L112 109 L122 144 L129 142 Z" ${attr('forearms')}/>
-
-          <path d="M56 80 L67 83 L66 126 L58 122 Z" ${attr('abs')}/>
-          <path d="M104 80 L93 83 L94 126 L102 122 Z" ${attr('abs')}/>
-
-          <path d="M69 83 L79 83 L79 132 L68 128 Z" ${attr('abs')}/>
-          <path d="M81 83 L91 83 L92 128 L81 132 Z" ${attr('abs')}/>
-
-          <path d="M57 129 L70 135 L68 192 L58 190 C53 170 53 148 57 129 Z" ${attr('quads')}/>
-          <path d="M71 136 L78 138 L76 192 L69 192 Z" ${attr('quads')}/>
-          <path d="M103 129 L90 135 L92 192 L102 190 C107 170 107 148 103 129 Z" ${attr('quads')}/>
-          <path d="M89 136 L82 138 L84 192 L91 192 Z" ${attr('quads')}/>
-
-          <path d="M59 196 L74 196 L71 258 L61 258 C57 236 57 215 59 196 Z" ${attr('calves')}/>
-          <path d="M101 196 L86 196 L89 258 L99 258 C103 236 103 215 101 196 Z" ${attr('calves')}/>
+        <svg viewBox="0 0 100 206" class="w-full ${maxWidthClass} mx-auto select-none overflow-visible">
+          ${anteriorHtml}
         </svg>
       </div>
-
-      <!-- СЗАДИ -->
       <div class="text-center">
         <div class="text-[9px] uppercase tracking-widest text-zinc-500 font-bold mb-1">Сзади</div>
-        <svg viewBox="0 0 160 280" class="w-full ${maxWidthClass} mx-auto select-none">
-          <path d="M80 12 C70 12 67 22 68 32 C69 39 74 43 80 43 C86 43 91 39 92 32 C93 22 90 12 80 12 Z" fill="#1e2430" stroke="#334155" stroke-width="1"/>
-          <path d="M73 42 L87 42 L89 52 L71 52 Z" fill="#181e29"/>
-
-          <path d="M55 54 C44 56 39 65 40 77 L51 74 L56 60 Z" ${attr('shoulders')}/>
-          <path d="M105 54 C116 56 121 65 120 77 L109 74 L104 60 Z" ${attr('shoulders')}/>
-
-          <path d="M80 46 L57 56 L66 84 L80 92 L94 84 L103 56 Z" ${attr('traps')}/>
-
-          <path d="M56 72 L67 85 L77 95 L74 114 L60 112 L53 88 Z" ${attr('lats')}/>
-          <path d="M104 72 L93 85 L83 95 L86 114 L100 112 L107 88 Z" ${attr('lats')}/>
-
-          <path d="M74 96 L86 96 L92 124 L68 124 Z" ${attr('lower_back')}/>
-
-          <path d="M40 78 L51 76 L49 108 L38 106 Z" ${attr('triceps')}/>
-          <path d="M120 78 L109 76 L111 108 L122 106 Z" ${attr('triceps')}/>
-
-          <path d="M38 108 L48 109 L38 144 L31 142 Z" ${attr('forearms')}/>
-          <path d="M122 108 L112 109 L122 144 L129 142 Z" ${attr('forearms')}/>
-
-          <path d="M58 124 L79 126 L78 156 C66 159 56 153 55 140 Z" ${attr('glutes')}/>
-          <path d="M102 124 L81 126 L82 156 C94 159 104 153 105 140 Z" ${attr('glutes')}/>
-
-          <path d="M57 156 L77 158 L75 194 L60 194 Z" ${attr('hams')}/>
-          <path d="M103 156 L83 158 L85 194 L100 194 Z" ${attr('hams')}/>
-
-          <path d="M60 198 L75 198 L71 258 L61 258 C56 234 57 214 60 198 Z" ${attr('calves')}/>
-          <path d="M100 198 L85 198 L89 258 L99 258 C104 234 103 214 100 198 Z" ${attr('calves')}/>
+        <svg viewBox="0 0 100 222" class="w-full ${maxWidthClass} mx-auto select-none overflow-visible">
+          ${posteriorHtml}
         </svg>
       </div>
     </div>
@@ -364,7 +432,7 @@ function renderMiniWorkoutMuscleMap(exercises) {
         <span class="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Карта нагрузки</span>
         <span class="text-[10px] text-blue-400 font-semibold truncate max-w-[65%]">${worked.slice(0, 3).map(z => z.label).join(', ')}</span>
       </div>
-      ${renderDualAnatomicalSvg(mapData.zones, 'week', false, 'max-w-[104px]')}
+      ${renderDualAnatomicalSvg(mapData.zones, 'week', false, 'max-w-[98px]')}
     </div>
   `;
 }
@@ -621,8 +689,8 @@ function renderProgressTab() {
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-black uppercase tracking-wider text-white">Карта мышц</span>
         <div class="flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5 text-[10px] font-bold">
-          <button onclick="setMuscleMapScope('all')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'all' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Общий прогресс</button>
-          <button onclick="setMuscleMapScope('plan')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'plan' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Текущий план</button>
+          <button onclick="setMuscleMapScope('all')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'all' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Все планы</button>
+          <button onclick="setMuscleMapScope('plan')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'plan' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Этот план</button>
         </div>
       </div>
 
@@ -638,7 +706,7 @@ function renderProgressTab() {
         <div class="flex items-center justify-center gap-2 text-[10px] text-zinc-500 pt-1">
           ${!isRec ? `
             <span>Мин</span>
-            <div class="w-24 h-1.5 rounded-full bg-gradient-to-r from-[#1a202c] via-[#3b82f6] to-[#93c5fd]"></div>
+            <div class="w-24 h-1.5 rounded-full bg-gradient-to-r from-[#222938] via-[#3b82f6] to-[#93c5fd]"></div>
             <span>Макс</span>
           ` : `
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Усталость</span>
@@ -686,7 +754,7 @@ function renderProgressTab() {
     `;
   }
 
-// 3. Лучшие рабочие веса (учитывают фильтр: Общий прогресс / Текущий план)
+  // 3. Лучшие рабочие веса (учитывают фильтр: Все планы / Этот план)
   const recordsCard = document.getElementById('prog-records-card');
   if (recordsCard) {
     const activePlanForRecords = typeof getActivePlan === 'function' ? getActivePlan() : null;
