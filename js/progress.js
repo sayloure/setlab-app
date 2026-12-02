@@ -1,9 +1,10 @@
-// Модуль прогресса, календаря недель, ИИ-разбора (тренер + нутрициолог + врач), веса и карты мышц SETLAB
+// Модуль прогресса, реального календаря (7 дней + оценка), ИИ-разбора недели, веса и карты мышц SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
 let muscleMapScope = 'all'; // 'all' | 'plan'
 let selectedMuscleZoneId = null;
-let progressWeekIndex = null; // null = автосинхронизация с текущей календарной неделей
+let progressWeekIndex = null; // индекс недели выбранного плана
+let realCalendarWeekOffset = 0; // 0 = текущая реальная календарная неделя, -1 = прошлая и т.д.
 
 const MUSCLE_ZONES = [
   { id: 'chest', label: 'Грудь', group: 'upper', baseHours: 48 },
@@ -237,25 +238,14 @@ function shiftProgressWeek(delta) {
   haptic('light');
 }
 
-// Вычисляем календарные границы (Пн–Вс) для выбранной недели плана
-function getSelectedWeekDateRange(plan, weekIdx) {
-  const days = plan?.weeks?.[weekIdx]?.days || [];
-  const dates = days.map(d => d.scheduledDate).filter(Boolean).sort();
+function shiftRealCalendarWeek(delta) {
+  realCalendarWeekOffset += delta;
+  renderProgressTab();
+  haptic('light');
+}
 
-  let anchorIso = dates[0];
-  if (!anchorIso) {
-    const base = new Date();
-    base.setDate(base.getDate() + (weekIdx - getCalendarWeekIndex(plan)) * 7);
-    anchorIso = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
-  }
-
-  const [y, m, d] = anchorIso.split('-').map(Number);
-  const dt = new Date(y, m - 1, d);
-  const dow = (dt.getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
-  const mondayStart = new Date(y, m - 1, d - dow, 0, 0, 0, 0).getTime();
-  const sundayEnd = mondayStart + 7 * 86400000 - 1;
-
-  return { startMs: mondayStart, endMs: sundayEnd };
+function toLocalIsoDate(dt) {
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
 }
 
 function parseHistoryTimestamp(h, fallbackIdx) {
@@ -268,6 +258,26 @@ function parseHistoryTimestamp(h, fallbackIdx) {
     }
   }
   return Date.now() - Math.max(1, fallbackIdx * 24) * 3600000;
+}
+
+function getSelectedWeekDateRange(plan, weekIdx) {
+  const days = plan?.weeks?.[weekIdx]?.days || [];
+  const dates = days.map(d => d.scheduledDate).filter(Boolean).sort();
+
+  let anchorIso = dates[0];
+  if (!anchorIso) {
+    const base = new Date();
+    base.setDate(base.getDate() + (weekIdx - getCalendarWeekIndex(plan)) * 7);
+    anchorIso = toLocalIsoDate(base);
+  }
+
+  const [y, m, d] = anchorIso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dow = (dt.getDay() + 6) % 7;
+  const mondayStart = new Date(y, m - 1, d - dow, 0, 0, 0, 0).getTime();
+  const sundayEnd = mondayStart + 7 * 86400000 - 1;
+
+  return { startMs: mondayStart, endMs: sundayEnd };
 }
 
 function getExerciseRpeMultiplier(ex, sessionRpe) {
@@ -353,7 +363,6 @@ function calculateMuscleAnalytics(targetWeekIdx = null) {
     const ts = parseHistoryTimestamp(h, idx);
     const hoursAgo = Math.max(0.5, (nowMs - ts) / 3600000);
 
-    // Определяем, относится ли тренировка именно к выбранной неделе
     let isInSelectedWeek = (ts >= weekRange.startMs && ts <= weekRange.endMs);
     if (h.sessionKey && activePlanForScope && h.sessionKey.startsWith(activePlanForScope.id + '_')) {
       isInSelectedWeek = h.sessionKey.startsWith(`${activePlanForScope.id}_w${weekIdxToUse}_`);
@@ -366,7 +375,6 @@ function calculateMuscleAnalytics(targetWeekIdx = null) {
     });
   });
 
-  // Учитываем уже выполненные подходы в активной незавершённой тренировке
   const activeDay = activePlanForScope?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
   if (activeDay && !activeDay.completed) {
     const isActiveWeekSelected = state.activeWeek === weekIdxToUse;
@@ -450,7 +458,7 @@ function getRecoverySummaryForAI() {
   };
 }
 
-function getNutritionSummaryForAI(weekObj = null) {
+function getNutritionSummaryForAI() {
   const targets = typeof calculateDailyMacroTargets === 'function'
     ? calculateDailyMacroTargets()
     : { calories: 2200, protein: 150, fat: 70, carbs: 220, waterMl: 2500 };
@@ -510,7 +518,7 @@ async function generateWeeklyAISummary(weekIdx) {
       note: d.summary?.note || ''
     }));
 
-    const nutritionSnap = getNutritionSummaryForAI(weekObj);
+    const nutritionSnap = getNutritionSummaryForAI();
     const recoverySnap = getRecoverySummaryForAI();
     const weightSnap = typeof calcWeightAnalytics === 'function' ? calcWeightAnalytics() : null;
 
@@ -715,6 +723,14 @@ function openWeekDayHistory(weekIdx, dayIdx) {
   }
 }
 
+function openHistoryById(histId) {
+  if (!histId) return;
+  const idx = (state.workoutHistory || []).findIndex(h => h.id === histId);
+  if (idx !== -1 && typeof openHistoryDetailModal === 'function') {
+    openHistoryDetailModal(idx);
+  }
+}
+
 function calculateWeekStatsByIndex(weekIdx) {
   const plan = typeof getActivePlan === 'function' ? getActivePlan() : null;
   const weekObj = plan?.weeks?.[weekIdx] || plan?.weeks?.[0];
@@ -738,6 +754,168 @@ function calculateWeekStatsByIndex(weekIdx) {
   });
 
   return { weekObj, weekDays, targetWorkouts, doneWorkouts, totalExercises, totalReps };
+}
+
+// Расчёт и отрисовка блока 2: Реальный календарь (Пн-Вс, все планы, оценка недели)
+function renderRealCalendarBlock() {
+  const card = document.getElementById('prog-real-calendar-card');
+  if (!card) return;
+
+  const now = new Date();
+  const todayIso = toLocalIsoDate(now);
+  const todayDow = (now.getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
+  const mondayDt = new Date(now.getFullYear(), now.getMonth(), now.getDate() - todayDow + realCalendarWeekOffset * 7);
+
+  const dayNames = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
+  const days = [];
+
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(mondayDt.getFullYear(), mondayDt.getMonth(), mondayDt.getDate() + i);
+    const iso = toLocalIsoDate(dt);
+    const startMs = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate(), 0, 0, 0, 0).getTime();
+    const endMs = startMs + 86400000 - 1;
+
+    // Собираем все выполненные тренировки за этот реальный день из ВСЕХ планов
+    const dayWorkouts = (state.workoutHistory || []).filter((h, idx) => {
+      const ts = parseHistoryTimestamp(h, idx);
+      return ts >= startMs && ts <= endMs;
+    });
+
+    // Проверяем, запланирована ли тренировка в активном плане на этот день
+    let isScheduled = false;
+    (state.plans || []).forEach(p => {
+      (p.weeks || []).forEach(w => {
+        (w.days || []).forEach(d => {
+          if (d.scheduledDate === iso && !d.completed && !d.skipped) isScheduled = true;
+        });
+      });
+    });
+
+    let sets = 0;
+    let reps = 0;
+    let rpeWeight = 0;
+    dayWorkouts.forEach(w => {
+      sets += Number(w.doneSets) || 0;
+      (w.exercises || []).forEach(ex => {
+        (ex.setsDetail || []).forEach(s => { reps += Number(s.reps) || 0; });
+      });
+      rpeWeight += w.rpe === 'hard' ? 1.3 : w.rpe === 'easy' ? 0.8 : 1.0;
+    });
+
+    days.push({
+      iso,
+      shortDate: `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}`,
+      dayShort: dayNames[i],
+      isToday: iso === todayIso,
+      isScheduled,
+      workouts: dayWorkouts,
+      sets,
+      reps,
+      intensityScore: dayWorkouts.length > 0 ? Math.max(18, sets * rpeWeight) : 0
+    });
+  }
+
+  const totalSessions = days.reduce((s, d) => s + d.workouts.length, 0);
+  const totalSets = days.reduce((s, d) => s + d.sets, 0);
+  const totalReps = days.reduce((s, d) => s + d.reps, 0);
+  const targetFreq = Number(state.profile?.frequency) || 3;
+
+  // Оценка недели (A+ / A / B / C / —) как в StayActive
+  let grade = '—';
+  let gradeHeadline = 'Пока без тренировок';
+  let gradeColor = 'text-zinc-400 border-zinc-700 bg-zinc-900';
+
+  if (totalSessions > 0) {
+    const ratio = totalSessions / Math.max(targetFreq, 1);
+    if (ratio >= 1.2) {
+      grade = 'A+';
+      gradeHeadline = 'Мощный темп, выше плана!';
+      gradeColor = 'text-emerald-400 border-emerald-500 bg-emerald-500/15';
+    } else if (ratio >= 0.95) {
+      grade = 'A';
+      gradeHeadline = 'Отличная неделя, план выполнен!';
+      gradeColor = 'text-blue-400 border-blue-500 bg-blue-500/15';
+    } else if (ratio >= 0.6) {
+      grade = 'B';
+      gradeHeadline = 'Хороший ход, держим ритм';
+      gradeColor = 'text-sky-400 border-sky-500 bg-sky-500/15';
+    } else {
+      grade = 'C';
+      gradeHeadline = 'Начало положено, втягиваемся';
+      gradeColor = 'text-amber-400 border-amber-500 bg-amber-500/15';
+    }
+  } else if (realCalendarWeekOffset > 0) {
+    gradeHeadline = 'Будущая неделя по календарю';
+  }
+
+  const maxBar = Math.max(1, ...days.map(d => d.intensityScore));
+  const rangeLabel = `${days[0].shortDate} – ${days[6].shortDate}`;
+  const weekCaption = realCalendarWeekOffset === 0
+    ? 'Текущая неделя'
+    : realCalendarWeekOffset === -1
+      ? 'Прошлая неделя'
+      : rangeLabel;
+
+  card.innerHTML = `
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <div class="text-xs font-black uppercase tracking-wider text-white">Календарь · Все планы</div>
+        <div class="text-[10px] text-zinc-400">${rangeLabel}</div>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button onclick="shiftRealCalendarWeek(-1)" class="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs">←</button>
+        <span class="text-[11px] font-bold text-zinc-300 min-w-[88px] text-center">${weekCaption}</span>
+        <button onclick="shiftRealCalendarWeek(1)" class="w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs">→</button>
+      </div>
+    </div>
+
+    <!-- Оценка недели и общая сводка по всем планам -->
+    <div class="flex items-center gap-3 bg-zinc-950/90 border border-zinc-800/90 rounded-2xl p-3">
+      <div class="w-12 h-12 rounded-full border-2 ${gradeColor} flex items-center justify-center font-black text-lg shrink-0">
+        ${grade}
+      </div>
+      <div class="min-w-0">
+        <div class="text-xs font-bold text-white truncate">${gradeHeadline}</div>
+        <div class="text-[11px] text-zinc-400 mt-0.5">
+          ${totalSessions} трен. · ${totalSets} подх. · ${totalReps} повт.
+        </div>
+      </div>
+    </div>
+
+    <!-- Столбчатая диаграмма по всем 7 реальным дням недели (Пн–Вс) -->
+    <div class="grid grid-cols-7 gap-1.5 pt-1 text-center">
+      ${days.map(d => {
+        const hasWorkouts = d.workouts.length > 0;
+        const barHeightPct = hasWorkouts ? Math.max(28, Math.round((d.intensityScore / maxBar) * 100)) : 0;
+        const latestHistId = hasWorkouts ? d.workouts[0].id : '';
+
+        return `
+          <button type="button" ${hasWorkouts ? `onclick="openHistoryById('${latestHistId}')"` : ''}
+            class="flex flex-col items-center gap-1 group ${hasWorkouts ? 'cursor-pointer active:scale-95 transition' : 'cursor-default'}">
+            <div class="w-full h-14 bg-zinc-950 rounded-xl p-1 flex items-end justify-center border ${
+              d.isToday
+                ? 'border-emerald-500/70'
+                : d.isScheduled
+                  ? 'border-dashed border-zinc-700'
+                  : 'border-zinc-800/80'
+            }">
+              ${hasWorkouts
+                ? `<div class="w-full rounded-lg bg-blue-500 group-hover:bg-blue-400 transition-all" style="height:${barHeightPct}%"></div>`
+                : d.isScheduled
+                  ? `<div class="w-1.5 h-1.5 rounded-full bg-zinc-600 mb-1"></div>`
+                  : ''}
+            </div>
+            <span class="text-[10px] font-bold ${d.isToday ? 'text-emerald-400' : hasWorkouts ? 'text-blue-400' : 'text-zinc-500'}">${d.dayShort}</span>
+            <span class="text-[9px] leading-none ${d.isToday ? 'text-emerald-400 font-bold' : 'text-zinc-600'}">${d.shortDate.slice(0, 5)}</span>
+          </button>
+        `;
+      }).join('')}
+    </div>
+
+    <div class="text-[10px] text-zinc-500 text-center">
+      Сегодня выделено зелёной рамкой · Нажми на столбец дня для просмотра сводки
+    </div>
+  `;
 }
 
 function renderProgressWeightBlock() {
@@ -845,7 +1023,7 @@ function renderProgressTab() {
 
   renderProgressWeightBlock();
 
-  // 1. Карточка недели с календарной синхронизацией и стрелками ← / →
+  // 1. Блок 1: Неделя выбранного плана
   const weekCard = document.getElementById('prog-week-card');
   if (weekCard) {
     const isCurrentCalWeek = progressWeekIndex === calendarWeekIdx;
@@ -910,7 +1088,10 @@ function renderProgressTab() {
     `;
   }
 
-  // 2. Карточка комплексного ИИ-разбора недели
+  // 2. Блок 2: Реальный календарь (Пн–Вс, все планы, оценка недели)
+  renderRealCalendarBlock();
+
+  // 3. Комплексный ИИ-разбор недели
   const aiWeekCard = document.getElementById('prog-ai-weekly-card');
   if (aiWeekCard && weekStats.weekObj) {
     const rev = weekStats.weekObj.aiWeeklyReview;
@@ -949,7 +1130,7 @@ function renderProgressTab() {
     `;
   }
 
-  // 3. Карточка «Карта мышц» (синхронизирована с выбранной неделей!)
+  // 4. Карта мышц
   const recoveryCard = document.getElementById('prog-recovery-card');
   if (recoveryCard) {
     const isRec = muscleMapMode === 'recovery';
@@ -1140,7 +1321,7 @@ function renderProgressTab() {
     `;
   }
 
-  // 4. Лучшие рабочие веса
+  // 5. Лучшие рабочие веса
   const recordsCard = document.getElementById('prog-records-card');
   if (recordsCard) {
     const activePlanForRecords = typeof getActivePlan === 'function' ? getActivePlan() : null;
