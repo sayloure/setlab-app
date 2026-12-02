@@ -1,15 +1,24 @@
-// Модуль плана питания на неделю: реальный календарь, замена блюд ИИ, кнопка "Съел" и сброс плана
+// Модуль плана питания: режимы питания, управление карточками приёмов пищи, подбор в пустую карточку, календарь и "Съел"
 
 let mealPlanModalMode = null; // 'survey' | 'custom' | 'view'
 let mealPlanViewTab = 'menu'; // 'menu' | 'shop'
 let mealPlanSelectedDayIdx = 0;
-let mealSwapTarget = null; // { dayIdx, mealIdx }
+let mealSwapTarget = null; // { dayIdx, mealIdx, isEmptyFill: boolean }
+let showAddMealSlotBox = false;
+
+const MEAL_REGIME_TEMPLATES = [
+  { id: 'classic3', label: 'Классика (3 приёма)', slots: ['Завтрак', 'Обед', 'Ужин'] },
+  { id: 'sport4', label: 'Спорт (4 приёма)', slots: ['Завтрак', 'Обед', 'Полдник', 'Ужин'] },
+  { id: 'split5', label: 'Дробный (5 приёмов)', slots: ['Завтрак', 'Перекус', 'Обед', 'Полдник', 'Ужин'] },
+  { id: 'if16_8', label: 'Интервальное 16/8', slots: ['Первый приём (12:00)', 'Перекус (16:00)', 'Второй приём (19:30)'] }
+];
 
 const mealPlanSurveyDraft = {
   store: 'Пятёрочка',
   budget: '4000–6000 ₽',
   people: 'Только для себя',
-  mealsPerDay: '4 приёма',
+  regimeId: 'split5',
+  mealsPerDay: 'Дробный (5 приёмов): Завтрак, Перекус, Обед, Полдник, Ужин',
   cooking: 'Просто и быстро (до 20 мин)',
   notes: ''
 };
@@ -27,15 +36,17 @@ function getMealPlanDayInfo(mp, dayIdx) {
   const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
   const shortDate = `${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')}`;
   const dayNames = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+  const fullDayNames = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
   const dayShort = dayNames[dt.getDay()];
-  return { iso, shortDate, dayShort, isToday: iso === mpGetTodayIso() };
+  const dayFull = fullDayNames[dt.getDay()];
+  return { iso, shortDate, dayShort, dayFull, isToday: iso === mpGetTodayIso() };
 }
 
 function mapMealTimeToSectionId(timeStr) {
   const t = String(timeStr || '').toLowerCase();
-  if (t.includes('завтрак')) return 'breakfast';
+  if (t.includes('завтрак') || t.includes('первый')) return 'breakfast';
   if (t.includes('обед')) return 'lunch';
-  if (t.includes('ужин')) return 'dinner';
+  if (t.includes('ужин') || t.includes('второй')) return 'dinner';
   return 'snack';
 }
 
@@ -48,7 +59,7 @@ function isPlanMealLogged(dateIso, dayIdx, mealIdx) {
 function toggleLogPlanMeal(dayIdx, mealIdx) {
   const mp = state.mealPlan;
   const meal = mp?.days?.[dayIdx]?.meals?.[mealIdx];
-  if (!meal) return;
+  if (!meal || meal.isEmpty) return;
 
   const dayInfo = getMealPlanDayInfo(mp, dayIdx);
   const key = `mp_${dayInfo.iso}_${dayIdx}_${mealIdx}`;
@@ -81,6 +92,45 @@ function toggleLogPlanMeal(dayIdx, mealIdx) {
   saveState();
   renderMealPlanModal();
   if (typeof renderNutritionTab === 'function') renderNutritionTab();
+}
+
+function deleteMealCardFromDay(dayIdx, mealIdx) {
+  const dayObj = state.mealPlan?.days?.[dayIdx];
+  if (!dayObj || !Array.isArray(dayObj.meals)) return;
+  dayObj.meals.splice(mealIdx, 1);
+  dayObj.totalKcal = dayObj.meals.reduce((s, m) => s + (Number(m.kcal) || 0), 0);
+  saveState();
+  renderMealPlanModal();
+  haptic('light');
+}
+
+function toggleAddMealSlotBox() {
+  showAddMealSlotBox = !showAddMealSlotBox;
+  renderMealPlanModal();
+  haptic('light');
+}
+
+function addEmptyMealCardToDay(dayIdx, slotTitle) {
+  const dayObj = state.mealPlan?.days?.[dayIdx];
+  if (!dayObj) return;
+  if (!Array.isArray(dayObj.meals)) dayObj.meals = [];
+
+  const title = String(slotTitle || '').trim() || 'Перекус';
+  dayObj.meals.push({
+    time: title,
+    name: '',
+    grams: '',
+    kcal: 0,
+    p: 0,
+    f: 0,
+    c: 0,
+    isEmpty: true
+  });
+
+  showAddMealSlotBox = false;
+  saveState();
+  renderMealPlanModal();
+  haptic('medium');
 }
 
 function resetMealPlan() {
@@ -158,6 +208,7 @@ function renderMealPlanCard() {
 function openMealPlanModal(mode) {
   mealPlanModalMode = mode;
   mealSwapTarget = null;
+  showAddMealSlotBox = false;
 
   if (mode === 'view' && state.mealPlan) {
     if (!state.mealPlan.startDate) {
@@ -183,12 +234,13 @@ function closeMealPlanModal() {
   document.body.style.overflow = '';
   mealPlanModalMode = null;
   mealSwapTarget = null;
+  showAddMealSlotBox = false;
   renderMealPlanCard();
   haptic('light');
 }
 
-function openMealSwapModal(dayIdx, mealIdx) {
-  mealSwapTarget = { dayIdx, mealIdx };
+function openMealSwapModal(dayIdx, mealIdx, isEmptyFill = false) {
+  mealSwapTarget = { dayIdx, mealIdx, isEmptyFill };
   renderMealPlanModal();
   haptic('light');
 }
@@ -201,7 +253,7 @@ function closeMealSwapModal() {
 
 async function confirmMealSwap() {
   if (!mealSwapTarget || !state.mealPlan) return;
-  const { dayIdx, mealIdx } = mealSwapTarget;
+  const { dayIdx, mealIdx, isEmptyFill } = mealSwapTarget;
   const dayObj = state.mealPlan.days?.[dayIdx];
   const oldMeal = dayObj?.meals?.[mealIdx];
   if (!oldMeal) return;
@@ -212,34 +264,47 @@ async function confirmMealSwap() {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = '⏳ ИИ подбирает замену...';
+    btn.textContent = '⏳ ИИ подбирает блюдо...';
   }
   if (statusEl) statusEl.textContent = '';
 
   try {
+    const targets = typeof calculateDailyMacroTargets === 'function'
+      ? calculateDailyMacroTargets()
+      : { calories: 2500, protein: 150, fat: 80, carbs: 280 };
+
+    const currentDayKcal = (dayObj.meals || []).reduce((s, m) => s + (Number(m.kcal) || 0), 0);
+    const remainingKcal = Math.max(250, targets.calories - currentDayKcal);
+    const otherMealsNames = (dayObj.meals || [])
+      .filter((_, i) => i !== mealIdx && !dayObj.meals[i].isEmpty)
+      .map(m => m.name)
+      .join(', ');
+
+    const userPrompt = isEmptyFill
+      ? `Нужно заполнить пустой приём пищи "${oldMeal.time}" в дне, где уже есть: ${otherMealsNames || 'пока пусто'}. Ориентируйся на остаток дня (~${remainingKcal} ккал, дневная норма ${targets.calories} ккал, Б ${targets.protein}г). Пожелание пользователя: ${wish || 'нет особых пожеланий, предложи сбалансированный вариант'}.`
+      : `Нужно заменить блюдо "${oldMeal.name}" (${oldMeal.time}, ~${oldMeal.kcal} ккал, Б:${oldMeal.p} Ж:${oldMeal.f} У:${oldMeal.c}). Пожелание пользователя: ${wish || 'нет особых пожеланий, просто предложи другой вкусный вариант'}.`;
+
     const parsed = await callAI([
       {
         role: 'system',
-        content: `Ты спортивный нутрициолог. Замени одно блюдо в плане питания на другое с близкой калорийностью и БЖУ, из обычных продуктов магазина "${state.mealPlan.store || 'любого супермаркета'}".
+        content: `Ты спортивный нутрициолог. Подбери одно блюдо для приёма пищи "${oldMeal.time}" из обычных продуктов магазина "${state.mealPlan.store || 'любого супермаркета'}".
 Отвечай ТОЛЬКО валидным JSON без markdown:
-{"time":"${oldMeal.time || 'Приём пищи'}","name":"Название нового блюда","grams":"состав и вес в граммах","kcal":${oldMeal.kcal || 500},"p":${oldMeal.p || 30},"f":${oldMeal.f || 15},"c":${oldMeal.c || 50}}`
+{"time":"${oldMeal.time || 'Приём пищи'}","name":"Название блюда","grams":"состав и вес в граммах","kcal":${isEmptyFill ? remainingKcal : (oldMeal.kcal || 450)},"p":30,"f":12,"c":45}`
       },
-      {
-        role: 'user',
-        content: `Нужно заменить блюдо "${oldMeal.name}" (${oldMeal.time}, ~${oldMeal.kcal} ккал, Б:${oldMeal.p} Ж:${oldMeal.f} У:${oldMeal.c}). Пожелание пользователя: ${wish || 'нет особых пожеланий, просто предложи другой вкусный вариант'}.`
-      }
-    ], 0.6, null, { maxTokens: 500, reasoningEffort: 'none' });
+      { role: 'user', content: userPrompt }
+    ], 0.55, null, { maxTokens: 500 });
 
-    if (!parsed?.name) throw new Error('Не удалось подобрать замену');
+    if (!parsed?.name) throw new Error('Не удалось подобрать блюдо');
 
     dayObj.meals[mealIdx] = {
       time: String(parsed.time || oldMeal.time || 'Приём пищи'),
       name: String(parsed.name),
       grams: String(parsed.grams || ''),
-      kcal: Math.round(Number(parsed.kcal) || oldMeal.kcal || 0),
-      p: Math.round(Number(parsed.p) || oldMeal.p || 0),
-      f: Math.round(Number(parsed.f) || oldMeal.f || 0),
-      c: Math.round(Number(parsed.c) || oldMeal.c || 0)
+      kcal: Math.round(Number(parsed.kcal) || 400),
+      p: Math.round(Number(parsed.p) || 25),
+      f: Math.round(Number(parsed.f) || 12),
+      c: Math.round(Number(parsed.c) || 40),
+      isEmpty: false
     };
 
     dayObj.totalKcal = dayObj.meals.reduce((s, m) => s + (Number(m.kcal) || 0), 0);
@@ -262,6 +327,15 @@ function setMealSurveyField(field, value) {
   haptic('light');
 }
 
+function selectMealRegimeTemplate(regimeId) {
+  const found = MEAL_REGIME_TEMPLATES.find(r => r.id === regimeId);
+  if (!found) return;
+  mealPlanSurveyDraft.regimeId = found.id;
+  mealPlanSurveyDraft.mealsPerDay = `${found.label}: ${found.slots.join(', ')}`;
+  renderMealPlanModal();
+  haptic('light');
+}
+
 function fillMealCustomPrompt(text) {
   const ta = document.getElementById('mp-custom-prompt');
   if (ta) {
@@ -279,6 +353,7 @@ function setMealPlanViewTab(tab) {
 
 function selectMealPlanDay(idx) {
   mealPlanSelectedDayIdx = idx;
+  showAddMealSlotBox = false;
   renderMealPlanModal();
   haptic('light');
 }
@@ -325,6 +400,8 @@ function renderMealPlanModal() {
 
   // 1. РЕЖИМ ОПРОСА
   if (mealPlanModalMode === 'survey') {
+    const activeRegime = MEAL_REGIME_TEMPLATES.find(r => r.id === mealPlanSurveyDraft.regimeId);
+
     bodyHtml = `
       <div class="space-y-4 pb-8">
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
@@ -349,9 +426,29 @@ function renderMealPlanModal() {
         </div>
 
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
-          <div class="text-xs font-bold text-white">4. Сколько приёмов пищи удобно?</div>
-          ${renderSurveyChips('mealsPerDay', ['3 приёма', '4 приёма', '5 приёмов'])}
-          <input id="mp-custom-meals" type="text" placeholder="Или свой режим (например: 2 плотных + протеин)..."
+          <div class="text-xs font-bold text-white">4. Режим и шаблоны приёмов пищи</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${MEAL_REGIME_TEMPLATES.map(r => {
+              const active = mealPlanSurveyDraft.regimeId === r.id;
+              return `
+                <button type="button" onclick="selectMealRegimeTemplate('${r.id}')"
+                  class="p-2.5 rounded-xl text-left border transition ${
+                    active
+                      ? 'bg-emerald-500 text-zinc-950 border-emerald-500 font-bold'
+                      : 'bg-zinc-950 text-zinc-300 border-zinc-800'
+                  }">
+                  <div class="text-xs font-bold">${r.label}</div>
+                  <div class="text-[10px] opacity-80 mt-0.5 truncate">${r.slots.join(' · ')}</div>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          ${activeRegime ? `
+            <div class="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+              Карточки в дне: <strong>${activeRegime.slots.join(' → ')}</strong>
+            </div>
+          ` : ''}
+          <input id="mp-custom-meals" type="text" placeholder="Или свой шаблон (например: Интервальное 18/6: 14:00 и 19:30)..."
             class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
         </div>
 
@@ -386,9 +483,9 @@ function renderMealPlanModal() {
     const activePlan = typeof getActivePlan === 'function' ? getActivePlan() : null;
 
     const templates = [
-      'Пятёрочка, бюджет 6000 ₽ на двоих. Готовим одну еду на 2-3 дня вперёд, просто и сытно.',
-      'Максимально простой рацион для одного, до 4500 ₽/нед. Завтрак без готовки, обед и ужин мясо/курица + крупа.',
-      'Вкусный разнообразный рацион из ВкусВилла/Перекрёстка, без рыбы и грибов, 4 приёма пищи.'
+      'Пятёрочка, бюджет 6000 ₽ на двоих, 5 приёмов пищи (Завтрак, Перекус, Обед, Полдник, Ужин). Готовим на 2-3 дня вперёд.',
+      'Интервальное голодание 16/8: 2 плотных приёма пищи (в 12:00 и 19:00) + 1 перекус, до 5000 ₽/нед.',
+      'Максимально простой рацион для одного, 4 приёма пищи, без рыбы и грибов.'
     ];
 
     bodyHtml = `
@@ -404,17 +501,17 @@ function renderMealPlanModal() {
           <div class="text-xs font-bold text-white">Опиши свои пожелания</div>
           <div class="flex flex-wrap gap-1.5">
             <button type="button" onclick="fillMealCustomPrompt('${templates[0]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
-              👫 На двоих (Пятёрочка)
+              👫 На двоих (5 приёмов)
             </button>
             <button type="button" onclick="fillMealCustomPrompt('${templates[1]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
-              ⚡ Просто и бюджетно
+              ⏱️ Интервальное 16/8
             </button>
             <button type="button" onclick="fillMealCustomPrompt('${templates[2]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
-              🥗 Вкусно и разнообразно
+              ⚡ Просто и бюджетно
             </button>
           </div>
           <textarea id="mp-custom-prompt" rows="5"
-            placeholder="Укажи магазин, бюджет, на сколько человек готовишь и что любишь/не ешь..."
+            placeholder="Укажи магазин, бюджет, на сколько человек готовишь и режим питания..."
             class="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white outline-none focus:border-emerald-500"></textarea>
         </div>
 
@@ -427,7 +524,7 @@ function renderMealPlanModal() {
     `;
   }
 
-  // 3. ПРОСМОТР ГОТОВОГО ПЛАНА С РЕАЛЬНЫМ КАЛЕНДАРЁМ
+  // 3. ПРОСМОТР ГОТОВОГО ПЛАНА С КОНСТРУКТОРОМ КАРТОЧЕК
   if (mealPlanModalMode === 'view' && state.mealPlan) {
     const mp = state.mealPlan;
     const days = mp.days || [];
@@ -443,8 +540,8 @@ function renderMealPlanModal() {
             <span class="text-emerald-400 font-bold">${mp.estimatedBudget || ''}</span>
           </div>
           ${mp.summary ? `<div class="text-[11px] text-zinc-300 leading-relaxed">${mp.summary}</div>` : ''}
+          <div class="text-[10px] text-zinc-500">ℹ️ Цены ориентировочные, зависят от региона и акций в магазине</div>
         </div>
-        <div class="text-[10px] text-zinc-500">ℹ️ Цены ориентировочные, зависят от региона и акций в магазине</div>
 
         <div class="grid grid-cols-2 rounded-xl bg-[#13161c] border border-zinc-800 p-1 text-xs font-bold">
           <button onclick="setMealPlanViewTab('menu')" class="py-2 rounded-lg transition ${mealPlanViewTab === 'menu' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">
@@ -456,7 +553,6 @@ function renderMealPlanModal() {
         </div>
 
         ${mealPlanViewTab === 'menu' ? `
-          <!-- Реальные дни недели и даты -->
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             ${days.map((d, idx) => {
               const info = getMealPlanDayInfo(mp, idx);
@@ -488,13 +584,35 @@ function renderMealPlanModal() {
               </div>
 
               ${(activeDay.meals || []).map((m, mIdx) => {
+                const isEmpty = Boolean(m.isEmpty || !m.name);
+                if (isEmpty) {
+                  return `
+                    <div class="bg-[#13161c] border border-dashed border-zinc-700 rounded-2xl p-3.5 space-y-2.5">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">${m.time || 'Приём пищи'}</span>
+                        <button onclick="deleteMealCardFromDay(${mealPlanSelectedDayIdx}, ${mIdx})" title="Удалить карточку"
+                          class="text-zinc-500 hover:text-rose-400 text-xs px-1.5">✕</button>
+                      </div>
+                      <div class="text-xs text-zinc-400">Пустой слот приёма пищи</div>
+                      <button onclick="openMealSwapModal(${mealPlanSelectedDayIdx}, ${mIdx}, true)"
+                        class="w-full py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-xs font-bold">
+                        ✨ Подобрать, что съесть (ИИ)
+                      </button>
+                    </div>
+                  `;
+                }
+
                 const logged = isPlanMealLogged(activeDayInfo.iso, mealPlanSelectedDayIdx, mIdx);
                 return `
                   <div class="bg-[#13161c] border ${logged ? 'border-emerald-500/40' : 'border-zinc-800'} rounded-2xl p-3 space-y-2 transition">
                     <div class="space-y-1">
                       <div class="flex items-center justify-between gap-2">
                         <span class="text-[10px] uppercase tracking-wider font-bold text-emerald-400">${m.time || 'Приём пищи'}</span>
-                        <span class="text-[11px] font-bold text-white">${m.kcal || 0} ккал</span>
+                        <div class="flex items-center gap-2">
+                          <span class="text-[11px] font-bold text-white">${m.kcal || 0} ккал</span>
+                          <button onclick="deleteMealCardFromDay(${mealPlanSelectedDayIdx}, ${mIdx})" title="Удалить приём пищи"
+                            class="text-zinc-500 hover:text-rose-400 text-xs px-1">✕</button>
+                        </div>
                       </div>
                       <div class="text-xs font-bold text-white">${m.name}</div>
                       ${m.grams ? `<div class="text-[11px] text-zinc-400">${m.grams}</div>` : ''}
@@ -512,7 +630,7 @@ function renderMealPlanModal() {
                         }">
                         ${logged ? '✓ Съедено (в дневнике)' : '+ Съел'}
                       </button>
-                      <button onclick="openMealSwapModal(${mealPlanSelectedDayIdx}, ${mIdx})"
+                      <button onclick="openMealSwapModal(${mealPlanSelectedDayIdx}, ${mIdx}, false)"
                         class="py-1.5 px-3 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 text-[11px] font-semibold">
                         ↻ Заменить
                       </button>
@@ -520,6 +638,37 @@ function renderMealPlanModal() {
                   </div>
                 `;
               }).join('')}
+
+              <!-- Добавление новой карточки приёма пищи -->
+              ${showAddMealSlotBox ? `
+                <div class="bg-[#13161c] border border-emerald-500/40 rounded-2xl p-3.5 space-y-2.5">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-white">Добавить приём пищи в этот день</span>
+                    <button onclick="toggleAddMealSlotBox()" class="text-xs text-zinc-400">✕</button>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    ${['Перекус', 'Второй завтрак', 'Полдник', 'Поздний ужин'].map(slot => `
+                      <button type="button" onclick="addEmptyMealCardToDay(${mealPlanSelectedDayIdx}, '${slot}')"
+                        class="px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 hover:border-emerald-500 text-xs text-zinc-200 font-semibold">
+                        + ${slot}
+                      </button>
+                    `).join('')}
+                  </div>
+                  <div class="flex gap-2">
+                    <input id="mp-new-slot-name" type="text" placeholder="Или своё название (например: Перекус 2)..."
+                      class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
+                    <button type="button" onclick="addEmptyMealCardToDay(${mealPlanSelectedDayIdx}, document.getElementById('mp-new-slot-name').value)"
+                      class="px-3.5 py-2 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-bold">
+                      Добавить
+                    </button>
+                  </div>
+                </div>
+              ` : `
+                <button onclick="toggleAddMealSlotBox()"
+                  class="w-full py-2.5 rounded-2xl bg-[#13161c] border border-dashed border-zinc-700 text-zinc-300 hover:border-emerald-500 text-xs font-bold transition">
+                  + Добавить приём пищи (перекус / слот)
+                </button>
+              `}
             </div>
           ` : ''}
         ` : `
@@ -565,28 +714,30 @@ function renderMealPlanModal() {
     `;
   }
 
-  // Окно замены конкретного блюда (необязательное пожелание)
+  // Окно замены или подбора блюда в пустую карточку
   let swapOverlayHtml = '';
   if (mealSwapTarget && state.mealPlan) {
     const oldMeal = state.mealPlan.days?.[mealSwapTarget.dayIdx]?.meals?.[mealSwapTarget.mealIdx];
     if (oldMeal) {
+      const titleText = mealSwapTarget.isEmptyFill ? `Подобрать: ${oldMeal.time}` : 'Замена блюда';
+      const subText = mealSwapTarget.isEmptyFill ? 'ИИ подберёт блюдо под остаток твоих КБЖУ за день' : oldMeal.name;
       swapOverlayHtml = `
         <div class="fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
           <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <div class="text-[10px] uppercase font-bold text-emerald-400">Замена блюда</div>
-                <div class="text-sm font-bold text-white truncate">${oldMeal.name}</div>
+                <div class="text-[10px] uppercase font-bold text-emerald-400">${titleText}</div>
+                <div class="text-sm font-bold text-white truncate">${subText}</div>
               </div>
               <button onclick="closeMealSwapModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs shrink-0">✕</button>
             </div>
             <textarea id="mp-swap-wish" rows="3"
-              placeholder="Напиши пожелание, чего хочется (необязательно). Если оставить пустым — ИИ просто предложит другой вариант."
+              placeholder="Напиши пожелание, чего хочется (необязательно). Если оставить пустым — ИИ подберёт сам."
               class="w-full bg-zinc-950 border border-zinc-800 rounded-2xl p-3 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500 resize-none"></textarea>
             <div id="mp-swap-status" class="text-[11px] text-center text-rose-400"></div>
             <button id="mp-swap-confirm-btn" onclick="confirmMealSwap()"
               class="w-full py-3 rounded-2xl bg-emerald-500 text-zinc-950 text-xs font-black">
-              ✨ Подобрать замену
+              ✨ ${mealSwapTarget.isEmptyFill ? 'Подобрать блюдо' : 'Заменить блюдо'}
             </button>
           </div>
         </div>
@@ -635,7 +786,7 @@ async function generateWeeklyMealPlan(mode) {
     const chosenCooking = customCooking || mealPlanSurveyDraft.cooking;
     mealPlanSurveyDraft.notes = notes;
 
-    userRequirements = `Магазин: ${chosenStore}. Готовим и покупаем на: ${chosenPeople}. Бюджет на неделю: ${chosenBudget}. Приёмов пищи в день: ${chosenMeals}. Формат готовки: ${chosenCooking}. Доп. пожелания: ${notes || 'нет'}.`;
+    userRequirements = `Магазин: ${chosenStore}. Готовим и покупаем на: ${chosenPeople}. Бюджет на неделю: ${chosenBudget}. Режим и приёмы пищи: ${chosenMeals}. Формат готовки: ${chosenCooking}. Доп. пожелания: ${notes || 'нет'}.`;
   } else {
     const customPrompt = document.getElementById('mp-custom-prompt')?.value?.trim();
     if (!customPrompt) {
@@ -667,6 +818,7 @@ async function generateWeeklyMealPlan(mode) {
       {
         role: 'system',
         content: `Ты опытный спортивный нутрициолог. Составь практичный план питания на 7 дней (если пользователь явно не попросил меньше дней) и список покупок с примерными ценами в рублях (актуальные цены РФ).
+Строго соблюдай указанный пользователем режим и список приёмов пищи в каждом дне!
 Если указано несколько человек — список покупок и бюджет рассчитывай НА ВСЕХ, а в меню указывай порцию и КБЖУ для самого пользователя.
 Отвечай ТОЛЬКО валидным JSON без markdown:
 {
@@ -680,7 +832,7 @@ async function generateWeeklyMealPlan(mode) {
   ],
   "days": [
     {
-      "day": "Пн",
+      "day": "День 1",
       "isWorkoutDay": true,
       "totalKcal": 2450,
       "meals": [
@@ -694,7 +846,7 @@ async function generateWeeklyMealPlan(mode) {
         role: 'user',
         content: `Профиль: цель "${goalText}", вес ${state.profile?.weight || 80} кг (цель ${state.profile?.targetWeight || 75} кг), сон ${state.profile?.sleep || '7-8ч'}. Программа тренировок: "${activePlan?.title || 'Базовая'}", дни тренировок: ${workoutDays}. Целевые КБЖУ в день: ${targets.calories} ккал (Б ${targets.protein}г, Ж ${targets.fat}г, У ${targets.carbs}г). Пожелания пользователя: ${userRequirements}`
       }
-    ], 0.4, null, { maxTokens: 4000, reasoningEffort: 'none' });
+    ], 0.4, null, { maxTokens: 4000 });
 
     state.mealPlan = {
       createdAt: new Date().toLocaleDateString('ru-RU'),

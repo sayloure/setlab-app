@@ -1,16 +1,16 @@
 // Клиент для обращения к Cloudflare Worker (AnyModel + автоматический резерв OpenRouter)
-const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
+const WORKER_URL = 'api.setlab.pro';
 
 // Модели AnyModel для текстовых задач (сначала быстрая DeepSeek, резерв Qwen)
 const TEXT_MODELS_CHAIN = [
-  'cx/gpt-6-luna',
+  // 'cx/gpt-6-luna',
   'qwen/qwen3.8-max',
   'am/free'
 ];
 
 // Модели AnyModel для распознавания фото еды (Vision)
 const VISION_MODELS_CHAIN = [
-  'cx/gpt-6-luna',
+  // 'cx/gpt-6-luna',
   'ds/deepseek-v4-flash-vision',
   'qwen/qwen3.8-max',
   'am/free'

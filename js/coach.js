@@ -1,4 +1,4 @@
-// Живой чат с ИИ-тренером SETLAB: таблицы + применение правок к тренировкам И к плану питания
+// Живой чат с ИИ-тренером SETLAB: таблицы + точная привязка дней недели для тренировок и питания
 
 let pendingPlanPatch = null;
 let pendingPatchPlanId = null;
@@ -135,6 +135,35 @@ function sendQuickCoachPrompt(text) {
   sendCoachMessage();
 }
 
+function buildMealPlanCalendarContext() {
+  const now = new Date();
+  const fullDays = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+  const todayStr = `${fullDays[now.getDay()]}, ${String(now.getDate()).padStart(2, '0')}.${String(now.getMonth() + 1).padStart(2, '0')}.${now.getFullYear()}`;
+
+  if (!state.mealPlan || !Array.isArray(state.mealPlan.days)) {
+    return `Сегодня по календарю: ${todayStr}. План питания на неделю ещё не создан.`;
+  }
+
+  const baseIso = state.mealPlan.startDate || (typeof getTodayIsoDate === 'function' ? getTodayIsoDate() : now.toISOString().slice(0, 10));
+  const [by, bm, bd] = baseIso.split('-').map(Number);
+
+  const mappedDays = state.mealPlan.days.map((d, idx) => {
+    const dt = new Date(by, bm - 1, bd + idx);
+    const label = `${fullDays[dt.getDay()]} (${String(dt.getDate()).padStart(2, '0')}.${String(dt.getMonth() + 1).padStart(2, '0')})`;
+    return {
+      index: idx,
+      calendarDay: label,
+      isWorkoutDay: Boolean(d.isWorkoutDay),
+      totalKcal: d.totalKcal,
+      meals: d.meals || []
+    };
+  });
+
+  return `Сегодня по календарю: ${todayStr}.
+Текущий план питания (магазин: ${state.mealPlan.store}, бюджет: ${state.mealPlan.estimatedBudget}, ${state.mealPlan.people || ''}).
+Массив дней строго по порядку индексов (index 0, 1, 2...): ${JSON.stringify(mappedDays)}.`;
+}
+
 async function sendCoachMessage() {
   const input = document.getElementById('coach-input');
   const sendBtn = document.getElementById('coach-send-btn');
@@ -176,12 +205,9 @@ async function sendCoachMessage() {
       ? calculateDailyMacroTargets()
       : { calories: 2400, protein: 150, fat: 75, carbs: 260 };
 
-    const mealPlanCtx = state.mealPlan
-      ? `Текущий план питания (старт: ${state.mealPlan.startDate || 'сегодня'}): магазин ${state.mealPlan.store}, бюджет ${state.mealPlan.estimatedBudget}, ${state.mealPlan.people || ''}, ~${state.mealPlan.avgCalories} ккал. Текущие дни и блюда: ${JSON.stringify(state.mealPlan.days || [])}.`
-      : 'План питания на неделю ещё не создан.';
-
+    const mealPlanCtx = buildMealPlanCalendarContext();
     const planHistory = state.workoutHistory.filter(h => h.planTitle === plan.title).slice(0, 5);
-    const dialogHistory = chatList.slice(-12).map(m => ({
+    const dialogHistory = chatList.slice(-6).map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant',
       content: m.text
     }));
@@ -193,16 +219,19 @@ async function sendCoachMessage() {
 Отвечай ТОЛЬКО валидным JSON без обёртки markdown: {"reply":"твой ответ на русском","updateDays":null,"updateMealPlan":null}.
 Внутри "reply" используй компактные Markdown-таблицы (| Колонка | Колонка |) всегда, когда ответ содержит структурированные данные (сравнения, расписания, программы, прогрессию весов, списки покупок, КБЖУ).
 1) Если ученик просит изменить/заменить/добавить упражнения в плане тренировок — верни в "updateDays" обновлённый массив дней текущей недели: [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название","enName":"Exact English Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе null.
-2) Если ученик просит составить, заменить или изменить план питания (например, добавить приём пищи, заменить одно блюдо или пересобрать целый день) — верни в "updateMealPlan" ПОЛНЫЙ объект плана. ВАЖНО: если меняется только один день или добавляется один приём пищи, ОБЯЗАТЕЛЬНО сохрани в массиве "days" ВСЕ остальные существующие дни и блюда из "Текущие дни и блюда" без изменений, ничего не удаляй! Формат: {"store":"Магазин","people":"На 1 чел / На двоих","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Краткое резюме","shoppingList":[{"item":"Продукт","qty":"1 кг","price":"400 ₽"}],"days":[{"day":"Пн","isWorkoutDay":true,"totalKcal":2400,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}]}, иначе null.
+2) Если ученик просит составить, заменить или изменить план питания (добавить приём пищи, заменить блюдо или пересобрать целый день) — верни в "updateMealPlan" ПОЛНЫЙ объект плана.
+КРИТИЧЕСКИ ВАЖНО ПО ДНЯМ ПИТАНИЯ: смотри на поле "calendarDay" и "index" в переданном массиве дней! Порядок элементов в массиве "days" жёстко привязан к календарю (index 0 — первый день, index 1 — второй день и т.д.). Если просят изменить Четверг (или "завтра") — меняй ТОЛЬКО тот элемент массива "days", у которого в "calendarDay" указан этот день недели/дата, а ВСЕ остальные элементы массива "days" верни строго на своих индексах без изменений!
+Формат "updateMealPlan": {"store":"Магазин","people":"На 1 чел / На двоих","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Краткое резюме","shoppingList":null,"days":[{"day":"День 1","isWorkoutDay":true,"totalKcal":2400,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}]} (передавай новый shoppingList только если создаёшь план с нуля или юзер просил пересчитать покупки, иначе ставь shoppingList: null).
 Профиль: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), норма КБЖУ: ${targets.calories} ккал (Б ${targets.protein}, Ж ${targets.fat}, У ${targets.carbs}), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
-Активный план тренировок: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}. ${mealPlanCtx}
-Текущие дни недели: ${JSON.stringify(compactDays)}.
+Активный план тренировок: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
+${mealPlanCtx}
+Текущие дни тренировок: ${JSON.stringify(compactDays)}.
 История тренировок: ${JSON.stringify(planHistory)}.`
       },
       ...dialogHistory
     ];
 
-    const parsed = await callAI(messagesPayload, 0.5, null, { maxTokens: 4000, reasoningEffort: 'none' });
+    const parsed = await callAI(messagesPayload, 0.4, null, { maxTokens: 4000 });
 
     const replyText = String(parsed?.reply || 'Готово, учёл твои пожелания.');
     const hasDaysUpdate = Array.isArray(parsed?.updateDays) && parsed.updateDays.length > 0;
