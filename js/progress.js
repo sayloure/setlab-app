@@ -1,24 +1,171 @@
-// Модуль прогресса, анатомической карты мышц (полигоны react-body-highlighter) и восстановления SETLAB
+// Модуль прогресса, анатомической карты мышц (основные + синергисты) и восстановления SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
 let muscleMapScope = 'all'; // 'all' | 'plan'
 let selectedMuscleZoneId = null; // null = общая сводка без выделения конкретной мышцы
 
 const MUSCLE_ZONES = [
-  { id: 'chest', label: 'Грудь', group: 'upper', baseHours: 48, keywords: ['груд', 'жим лежа', 'жим лёжа', 'жим гантел', 'кроссовер', 'бабочк', 'отжиман', 'брусь'] },
-  { id: 'shoulders', label: 'Плечи (дельты)', group: 'upper', baseHours: 48, keywords: ['дельт', 'плеч', 'жим стоя', 'жим сидя', 'армейск', 'мах', 'разведен', 'face pull', 'становой пресс'] },
-  { id: 'biceps', label: 'Бицепс', group: 'upper', baseHours: 36, keywords: ['бицепс', 'молот', 'сгибани рук', 'подъем на бицепс', 'подъём на бицепс', 'подтягиван обратн'] },
-  { id: 'triceps', label: 'Трицепс', group: 'upper', baseHours: 36, keywords: ['трицепс', 'французск', 'разгибани рук', 'брусь', 'отжиман узк'] },
-  { id: 'forearms', label: 'Предплечья', group: 'upper', baseHours: 24, keywords: ['предплеч', 'запяст', 'хват', 'фермер', 'молот'] },
-  { id: 'abs', label: 'Пресс и кор', group: 'core', baseHours: 36, keywords: ['пресс', 'кор', 'планк', 'скручиван', 'подъем ног', 'подъём ног', 'вакуум'] },
-  { id: 'traps', label: 'Трапеции / Верх спины', group: 'upper', baseHours: 48, keywords: ['трапец', 'шраг', 'тяга к подбородк', 'верх спин', 'face pull'] },
-  { id: 'lats', label: 'Широчайшие', group: 'upper', baseHours: 48, keywords: ['спин', 'широчайш', 'тяга верхнего', 'тяга штанги к поясу', 'тяга гантели', 'тяга нижнего', 'подтягиван', 'пуловер'] },
-  { id: 'lower_back', label: 'Поясница', group: 'core', baseHours: 60, keywords: ['поясниц', 'гиперэкстенз', 'станов', 'румынск', 'тяга штанги к поясу', 'присед'] },
-  { id: 'quads', label: 'Квадрицепс', group: 'lower', baseHours: 72, keywords: ['квадрицепс', 'присед', 'жим ногами', 'гакк', 'выпад', 'сплит', 'разгибани ног', 'болгарск'] },
-  { id: 'glutes', label: 'Ягодицы', group: 'lower', baseHours: 72, keywords: ['ягодиц', 'мост', 'присед', 'выпад', 'румынск', 'станов', 'болгарск'] },
-  { id: 'hams', label: 'Бицепс бедра', group: 'lower', baseHours: 72, keywords: ['бицепс бедра', 'задн', 'румынск', 'станов', 'сгибани ног'] },
-  { id: 'calves', label: 'Икры', group: 'lower', baseHours: 36, keywords: ['икр', 'носк', 'подъем на носк', 'подъём на носк'] }
+  { id: 'chest', label: 'Грудь', group: 'upper', baseHours: 48 },
+  { id: 'shoulders', label: 'Плечи (дельты)', group: 'upper', baseHours: 48 },
+  { id: 'biceps', label: 'Бицепс', group: 'upper', baseHours: 36 },
+  { id: 'triceps', label: 'Трицепс', group: 'upper', baseHours: 36 },
+  { id: 'forearms', label: 'Предплечья', group: 'upper', baseHours: 24 },
+  { id: 'abs', label: 'Пресс и кор', group: 'core', baseHours: 36 },
+  { id: 'traps', label: 'Трапеции / Верх спины', group: 'upper', baseHours: 48 },
+  { id: 'lats', label: 'Широчайшие', group: 'upper', baseHours: 48 },
+  { id: 'lower_back', label: 'Поясница', group: 'core', baseHours: 60 },
+  { id: 'quads', label: 'Квадрицепс', group: 'lower', baseHours: 72 },
+  { id: 'glutes', label: 'Ягодицы', group: 'lower', baseHours: 72 },
+  { id: 'hams', label: 'Бицепс бедра', group: 'lower', baseHours: 72 },
+  { id: 'calves', label: 'Икры', group: 'lower', baseHours: 36 }
 ];
+
+// Правила биомеханики: primary = 1.0 (основная группа), synergists = 0.5 (вспомогательные мышцы)
+const EXERCISE_BIOMECHANICS_RULES = [
+  {
+    keywords: ['жим лежа', 'жим лёжа', 'жим гантел', 'жим в тренажере', 'отжиман', 'кроссовер', 'бабочк', 'сведен', 'пуловер с гантел'],
+    primary: ['chest'],
+    synergists: ['shoulders', 'triceps']
+  },
+  {
+    keywords: ['брусь'],
+    primary: ['triceps', 'chest'],
+    synergists: ['shoulders']
+  },
+  {
+    keywords: ['армейск', 'жим стоя', 'жим сидя', 'жим штанги вверх', 'жим гантелей сидя', 'жим гантелей стоя', 'становой пресс'],
+    primary: ['shoulders'],
+    synergists: ['triceps', 'traps']
+  },
+  {
+    keywords: ['мах', 'разведен', 'протяжк', 'тяга к подбородк'],
+    primary: ['shoulders'],
+    synergists: ['traps']
+  },
+  {
+    keywords: ['face pull', 'лицу'],
+    primary: ['shoulders', 'traps'],
+    synergists: ['biceps']
+  },
+  {
+    keywords: ['шраг'],
+    primary: ['traps'],
+    synergists: ['forearms']
+  },
+  {
+    keywords: ['подтягиван', 'тяга верхнего', 'тяга вертикальн'],
+    primary: ['lats'],
+    synergists: ['biceps', 'traps', 'forearms']
+  },
+  {
+    keywords: ['тяга штанги в наклоне', 'тяга штанги к поясу', 'тяга гантели', 'тяга нижнего', 'тяга горизонтальн', 'тяга т-грифа'],
+    primary: ['lats', 'traps'],
+    synergists: ['biceps', 'lower_back', 'forearms']
+  },
+  {
+    keywords: ['румынск', 'мертв', 'мёртв'],
+    primary: ['hams', 'glutes'],
+    synergists: ['lower_back', 'forearms']
+  },
+  {
+    keywords: ['станов'],
+    primary: ['hams', 'glutes', 'lower_back'],
+    synergists: ['quads', 'traps', 'forearms']
+  },
+  {
+    keywords: ['гиперэкстенз', 'лодочк'],
+    primary: ['lower_back'],
+    synergists: ['glutes', 'hams']
+  },
+  {
+    keywords: ['присед', 'гоблет', 'фронтальн', 'гакк', 'жим ногами'],
+    primary: ['quads'],
+    synergists: ['glutes', 'lower_back']
+  },
+  {
+    keywords: ['выпад', 'болгарск', 'сплит-присед', 'шаг на тумбу'],
+    primary: ['quads', 'glutes'],
+    synergists: ['hams']
+  },
+  {
+    keywords: ['ягодичн', 'мост', 'отведен ног'],
+    primary: ['glutes'],
+    synergists: ['hams']
+  },
+  {
+    keywords: ['разгибани ног'],
+    primary: ['quads'],
+    synergists: []
+  },
+  {
+    keywords: ['сгибани ног'],
+    primary: ['hams'],
+    synergists: ['calves']
+  },
+  {
+    keywords: ['икр', 'носк'],
+    primary: ['calves'],
+    synergists: []
+  },
+  {
+    keywords: ['молот'],
+    primary: ['biceps', 'forearms'],
+    synergists: []
+  },
+  {
+    keywords: ['бицепс', 'сгибани рук', 'подъем на бицепс', 'подъём на бицепс', 'концентрирован'],
+    primary: ['biceps'],
+    synergists: ['forearms']
+  },
+  {
+    keywords: ['трицепс', 'французск', 'разгибани рук', 'разгибани на блоке'],
+    primary: ['triceps'],
+    synergists: []
+  },
+  {
+    keywords: ['предплеч', 'запяст', 'фермер'],
+    primary: ['forearms'],
+    synergists: []
+  },
+  {
+    keywords: ['пресс', 'планк', 'скручиван', 'подъем ног', 'подъём ног', 'велосипед', 'вакуум', 'ролик'],
+    primary: ['abs'],
+    synergists: []
+  }
+];
+
+function getExerciseMuscleWeights(ex) {
+  const text = `${ex.name || ''} ${ex.muscle || ''}`.toLowerCase();
+  const weights = {};
+
+  for (const rule of EXERCISE_BIOMECHANICS_RULES) {
+    if (rule.keywords.some(kw => text.includes(kw))) {
+      rule.primary.forEach(id => { weights[id] = Math.max(weights[id] || 0, 1.0); });
+      rule.synergists.forEach(id => {
+        if (!weights[id]) weights[id] = 0.5;
+      });
+      return weights;
+    }
+  }
+
+  // Фоллбэк по названию мышечной группы, если упражнение редкое/пользовательское
+  const fallbackMap = [
+    { id: 'chest', kw: ['груд'] },
+    { id: 'shoulders', kw: ['плеч', 'дельт'] },
+    { id: 'lats', kw: ['спин', 'широчайш'] },
+    { id: 'biceps', kw: ['бицепс'] },
+    { id: 'triceps', kw: ['трицепс'] },
+    { id: 'abs', kw: ['пресс', 'кор'] },
+    { id: 'quads', kw: ['ног', 'квадрицепс', 'бедр'] },
+    { id: 'glutes', kw: ['ягодиц'] },
+    { id: 'calves', kw: ['икр'] }
+  ];
+  fallbackMap.forEach(f => {
+    if (f.kw.some(k => text.includes(k))) weights[f.id] = 1.0;
+  });
+
+  return weights;
+}
 
 // Точные анатомические полигоны (спереди)
 const ANTERIOR_POLYGONS = [
@@ -195,9 +342,9 @@ function calculateMuscleAnalytics() {
   MUSCLE_ZONES.forEach(z => {
     zoneData[z.id] = {
       fatigueScore: 0,
-      weekSets: 0,
+      weekLoad: 0,
       weekExercises: {},
-      monthSets: 0,
+      monthLoad: 0,
       monthExercises: {}
     };
   });
@@ -209,60 +356,64 @@ function calculateMuscleAnalytics() {
     return h.planTitle === activePlanForScope.title;
   });
 
+  const applyExerciseLoad = (ex, setsCount, rpeMult, hoursAgo, ts) => {
+    const weightsMap = getExerciseMuscleWeights(ex);
+    const exName = ex.name || 'Упражнение';
+
+    Object.entries(weightsMap).forEach(([zoneId, roleWeight]) => {
+      const z = MUSCLE_ZONES.find(item => item.id === zoneId);
+      if (!z || !zoneData[zoneId]) return;
+
+      const effSets = Number((setsCount * roleWeight).toFixed(1));
+      const isSynergist = roleWeight < 1.0;
+
+      if (ts >= recoveryCutoffMs) {
+        const effHours = z.baseHours * sleepFactor * rpeMult;
+        const remainingRatio = Math.max(0, 1 - hoursAgo / effHours);
+        const addLoad = Math.min(85, setsCount * 14 * rpeMult * roleWeight) * remainingRatio;
+        zoneData[zoneId].fatigueScore = Math.min(94, zoneData[zoneId].fatigueScore + addLoad);
+      }
+      if (ts >= weekCutoffMs) {
+        zoneData[zoneId].weekLoad += effSets;
+        if (!zoneData[zoneId].weekExercises[exName]) {
+          zoneData[zoneId].weekExercises[exName] = { sets: 0, isSynergist };
+        }
+        zoneData[zoneId].weekExercises[exName].sets += setsCount;
+      }
+      if (ts >= monthCutoffMs) {
+        zoneData[zoneId].monthLoad += effSets;
+        if (!zoneData[zoneId].monthExercises[exName]) {
+          zoneData[zoneId].monthExercises[exName] = { sets: 0, isSynergist };
+        }
+        zoneData[zoneId].monthExercises[exName].sets += setsCount;
+      }
+    });
+  };
+
   scopedHistory.forEach((h, idx) => {
     const ts = parseHistoryTimestamp(h, idx);
     const hoursAgo = Math.max(0.5, (nowMs - ts) / 3600000);
 
     (h.exercises || []).forEach(ex => {
-      const text = `${ex.name || ''} ${ex.muscle || ''}`.toLowerCase();
       const setsCount = Number(ex.setsCount) || ex.setsDetail?.length || 3;
-      const exName = ex.name || 'Упражнение';
       const rpeMult = getExerciseRpeMultiplier(ex, h.rpe);
-
-      MUSCLE_ZONES.forEach(z => {
-        if (z.keywords.some(kw => text.includes(kw))) {
-          if (ts >= recoveryCutoffMs) {
-            const effHours = z.baseHours * sleepFactor * rpeMult;
-            const remainingRatio = Math.max(0, 1 - hoursAgo / effHours);
-            const addLoad = Math.min(85, setsCount * 14 * rpeMult) * remainingRatio;
-            zoneData[z.id].fatigueScore = Math.min(94, zoneData[z.id].fatigueScore + addLoad);
-          }
-          if (ts >= weekCutoffMs) {
-            zoneData[z.id].weekSets += setsCount;
-            zoneData[z.id].weekExercises[exName] = (zoneData[z.id].weekExercises[exName] || 0) + setsCount;
-          }
-          if (ts >= monthCutoffMs) {
-            zoneData[z.id].monthSets += setsCount;
-            zoneData[z.id].monthExercises[exName] = (zoneData[z.id].monthExercises[exName] || 0) + setsCount;
-          }
-        }
-      });
+      applyExerciseLoad(ex, setsCount, rpeMult, hoursAgo, ts);
     });
   });
 
+  // Учитываем уже выполненные подходы в активной незавершённой тренировке
   const activeDay = activePlanForScope?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
   if (activeDay && !activeDay.completed) {
     (activeDay.exercises || []).forEach(ex => {
       const doneSets = (ex.sets || []).filter(s => s.done);
       if (doneSets.length <= 0) return;
-      const text = `${ex.name || ''} ${ex.muscle || ''}`.toLowerCase();
-      const exName = ex.name || 'Упражнение';
       const rpeMult = getExerciseRpeMultiplier(ex, 'good');
-
-      MUSCLE_ZONES.forEach(z => {
-        if (z.keywords.some(kw => text.includes(kw))) {
-          zoneData[z.id].fatigueScore = Math.min(92, zoneData[z.id].fatigueScore + doneSets.length * 12 * rpeMult);
-          zoneData[z.id].weekSets += doneSets.length;
-          zoneData[z.id].weekExercises[exName] = (zoneData[z.id].weekExercises[exName] || 0) + doneSets.length;
-          zoneData[z.id].monthSets += doneSets.length;
-          zoneData[z.id].monthExercises[exName] = (zoneData[z.id].monthExercises[exName] || 0) + doneSets.length;
-        }
-      });
+      applyExerciseLoad(ex, doneSets.length, rpeMult, 0.5, nowMs);
     });
   }
 
-  const maxWeek = Math.max(1, ...MUSCLE_ZONES.map(z => zoneData[z.id].weekSets));
-  const maxMonth = Math.max(1, ...MUSCLE_ZONES.map(z => zoneData[z.id].monthSets));
+  const maxWeek = Math.max(1, ...MUSCLE_ZONES.map(z => zoneData[z.id].weekLoad));
+  const maxMonth = Math.max(1, ...MUSCLE_ZONES.map(z => zoneData[z.id].monthLoad));
 
   const zones = MUSCLE_ZONES.map(z => {
     const d = zoneData[z.id];
@@ -272,19 +423,22 @@ function calculateMuscleAnalytics() {
     const hoursToTrainable = readiness >= 80 ? 0 : Math.max(1, Math.round(((80 - readiness) / 100) * effHours));
 
     const toSortedList = mapObj => Object.entries(mapObj)
-      .map(([name, sets]) => ({ name, sets }))
-      .sort((a, b) => b.sets - a.sets);
+      .map(([name, info]) => ({ name, sets: info.sets, isSynergist: info.isSynergist }))
+      .sort((a, b) => (a.isSynergist === b.isSynergist ? b.sets - a.sets : a.isSynergist ? 1 : -1));
+
+    const wLoad = Number(d.weekLoad.toFixed(1));
+    const mLoad = Number(d.monthLoad.toFixed(1));
 
     return {
       ...z,
       readiness,
       hoursToFull,
       hoursToTrainable,
-      weekSets: d.weekSets,
-      weekIntensity: d.weekSets === 0 ? 0 : Math.min(1, d.weekSets / Math.max(maxWeek, 6)),
+      weekSets: wLoad,
+      weekIntensity: wLoad === 0 ? 0 : Math.min(1, wLoad / Math.max(maxWeek, 5)),
       weekExercises: toSortedList(d.weekExercises),
-      monthSets: d.monthSets,
-      monthIntensity: d.monthSets === 0 ? 0 : Math.min(1, d.monthSets / Math.max(maxMonth, 16)),
+      monthSets: mLoad,
+      monthIntensity: mLoad === 0 ? 0 : Math.min(1, mLoad / Math.max(maxMonth, 14)),
       monthExercises: toSortedList(d.monthExercises)
     };
   });
@@ -331,25 +485,28 @@ function getRecoverySummaryForAI() {
 }
 
 function calculateSingleWorkoutMuscleMap(exercises) {
-  const counts = {};
-  MUSCLE_ZONES.forEach(z => { counts[z.id] = 0; });
+  const loads = {};
+  MUSCLE_ZONES.forEach(z => { loads[z.id] = 0; });
 
   (exercises || []).forEach(ex => {
-    const text = `${ex.name || ''} ${ex.muscle || ''}`.toLowerCase();
     const setsCount = Number(ex.setsCount) || ex.setsDetail?.length || (ex.sets ? ex.sets.filter(s => s.done).length || ex.sets.length : 3);
-    MUSCLE_ZONES.forEach(z => {
-      if (z.keywords.some(kw => text.includes(kw))) {
-        counts[z.id] += setsCount;
+    const weightsMap = getExerciseMuscleWeights(ex);
+    Object.entries(weightsMap).forEach(([zoneId, roleWeight]) => {
+      if (loads[zoneId] !== undefined) {
+        loads[zoneId] += setsCount * roleWeight;
       }
     });
   });
 
-  const maxSets = Math.max(1, ...Object.values(counts));
-  const zones = MUSCLE_ZONES.map(z => ({
-    ...z,
-    weekSets: counts[z.id],
-    weekIntensity: counts[z.id] === 0 ? 0 : Math.min(1, counts[z.id] / Math.max(maxSets, 4))
-  }));
+  const maxLoad = Math.max(1, ...Object.values(loads));
+  const zones = MUSCLE_ZONES.map(z => {
+    const val = Number(loads[z.id].toFixed(1));
+    return {
+      ...z,
+      weekSets: val,
+      weekIntensity: val === 0 ? 0 : Math.min(1, val / Math.max(maxLoad, 3))
+    };
+  });
   return { zones };
 }
 
@@ -362,8 +519,9 @@ function getZoneStyle(zone, mode, isSelected) {
     const sets = mode === 'month' ? zone.monthSets : zone.weekSets;
     const intensity = mode === 'month' ? zone.monthIntensity : zone.weekIntensity;
     if (sets > 0) {
-      if (intensity < 0.38) { fill = '#1d4ed8'; opacity = 0.78; stroke = '#3b82f6'; }
-      else if (intensity < 0.72) { fill = '#3b82f6'; opacity = 0.9; stroke = '#60a5fa'; }
+      if (intensity < 0.35) { fill = '#1e3a8a'; opacity = 0.75; stroke = '#2563eb'; }
+      else if (intensity < 0.65) { fill = '#2563eb'; opacity = 0.88; stroke = '#3b82f6'; }
+      else if (intensity < 0.88) { fill = '#3b82f6'; opacity = 0.95; stroke = '#60a5fa'; }
       else { fill = '#60a5fa'; opacity = 1; stroke = '#93c5fd'; }
     }
   } else {
@@ -393,7 +551,6 @@ function buildPolygonsHtml(polyGroups, zMap, mode, interactive) {
   }).join('');
 }
 
-// Анатомический силуэт (Спереди + Сзади) из полигонов react-body-highlighter
 function renderDualAnatomicalSvg(zonesList, mode = 'week', interactive = true, maxWidthClass = 'max-w-[140px]') {
   const zMap = {};
   zonesList.forEach(z => { zMap[z.id] = z; });
@@ -419,7 +576,6 @@ function renderDualAnatomicalSvg(zonesList, mode = 'week', interactive = true, m
   `;
 }
 
-// Компактная карта нагрузки для сводки тренировки и журнала
 function renderMiniWorkoutMuscleMap(exercises) {
   if (!Array.isArray(exercises) || exercises.length === 0) return '';
   const mapData = calculateSingleWorkoutMuscleMap(exercises);
@@ -437,7 +593,6 @@ function renderMiniWorkoutMuscleMap(exercises) {
   `;
 }
 
-// 3 концентрических кольца активности (Упражнения, Тренировки, Повторы)
 function renderActivityRingsSvg(exPct, workPct, repsPct) {
   const ring = (r, pct, color, bg) => {
     const c = 2 * Math.PI * r;
@@ -620,7 +775,7 @@ function renderProgressTab() {
               <div class="flex items-center gap-2.5">
                 <div class="text-right">
                   <div class="text-lg font-black text-blue-400">${activeSets}</div>
-                  <div class="text-[10px] text-zinc-500">всего подходов</div>
+                  <div class="text-[10px] text-zinc-500">эфф. подходов</div>
                 </div>
                 <button onclick="selectMuscleZone(null)" title="Снять выделение" class="w-7 h-7 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 hover:text-white text-xs flex items-center justify-center">✕</button>
               </div>
@@ -630,7 +785,10 @@ function renderProgressTab() {
               : `<div class="space-y-1 pt-1.5 border-t border-zinc-800/80">
                   ${activeExList.map(item => `
                     <div class="flex items-center justify-between text-xs">
-                      <span class="text-zinc-300 truncate pr-2">${item.name}</span>
+                      <span class="text-zinc-300 truncate pr-2">
+                        ${item.name}
+                        ${item.isSynergist ? '<span class="text-[10px] text-zinc-500 ml-1">(синергист)</span>' : ''}
+                      </span>
                       <span class="text-blue-400 font-bold shrink-0">${item.sets} подх.</span>
                     </div>
                   `).join('')}
@@ -662,13 +820,13 @@ function renderProgressTab() {
           .map(z => ({ id: z.id, label: z.label, sets: isMonth ? z.monthSets : z.weekSets }))
           .filter(z => z.sets > 0)
           .sort((a, b) => b.sets - a.sets);
-        const totalPeriodSets = workedSorted.reduce((s, z) => s + z.sets, 0);
+        const totalPeriodSets = Number(workedSorted.reduce((s, z) => s + z.sets, 0).toFixed(1));
 
         detailsBlockHtml = `
           <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold text-white">${isMonth ? 'Общая нагрузка за 4 нед.' : 'Общая нагрузка за неделю'}</span>
-              <span class="text-xs font-black text-blue-400">${totalPeriodSets} подх.</span>
+              <span class="text-xs font-bold text-white">${isMonth ? 'Нагрузка по мышцам (4 нед.)' : 'Нагрузка по мышцам (неделя)'}</span>
+              <span class="text-xs font-black text-blue-400">${totalPeriodSets} ед.</span>
             </div>
             ${workedSorted.length === 0
               ? `<div class="text-[11px] text-zinc-500">За этот период пока нет данных. Нажми на любую мышцу на силуэте для деталей.</div>`
@@ -705,9 +863,9 @@ function renderProgressTab() {
 
         <div class="flex items-center justify-center gap-2 text-[10px] text-zinc-500 pt-1">
           ${!isRec ? `
-            <span>Мин</span>
-            <div class="w-24 h-1.5 rounded-full bg-gradient-to-r from-[#222938] via-[#3b82f6] to-[#93c5fd]"></div>
-            <span>Макс</span>
+            <span>Синергист</span>
+            <div class="w-24 h-1.5 rounded-full bg-gradient-to-r from-[#1e3a8a] via-[#3b82f6] to-[#93c5fd]"></div>
+            <span>Основная</span>
           ` : `
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Усталость</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Средне</span>
