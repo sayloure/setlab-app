@@ -1,5 +1,5 @@
 // Клиент для обращения к Cloudflare Worker (AnyModel + автоматический резерв OpenRouter)
-const WORKER_URL = 'api.setlab.pro';
+const WORKER_URL = 'https://api.setlab.pro';
 
 // Модели AnyModel для текстовых задач (сначала быстрая DeepSeek, резерв Qwen)
 const TEXT_MODELS_CHAIN = [
