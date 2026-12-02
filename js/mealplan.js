@@ -1,4 +1,4 @@
-// Модуль плана питания на неделю (опрос + свободный запрос + полноэкранный просмотр с чек-листом покупок)
+// Модуль плана питания на неделю (опрос с кол-вом человек + умный свой запрос + полноэкранный просмотр)
 
 let mealPlanModalMode = null; // 'survey' | 'custom' | 'view'
 let mealPlanViewTab = 'menu'; // 'menu' | 'shop'
@@ -7,6 +7,7 @@ let mealPlanSelectedDayIdx = 0;
 const mealPlanSurveyDraft = {
   store: 'Пятёрочка',
   budget: '4000–6000 ₽',
+  people: 'Только для себя',
   mealsPerDay: '4 приёма',
   cooking: 'Просто и быстро (до 20 мин)',
   notes: ''
@@ -43,14 +44,13 @@ function renderMealPlanCard() {
 
   const totalShopItems = (mp.shoppingList || []).length;
   const checkedShopItems = (mp.shoppingList || []).filter(i => i.checked).length;
+  const metaParts = [mp.store || 'Любой магазин', mp.people, mp.estimatedBudget].filter(Boolean).join(' · ');
 
   card.innerHTML = `
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-black uppercase tracking-wider text-white">🗓️ План питания на неделю</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5 truncate">
-          ${mp.store || 'Любой магазин'} · ${mp.estimatedBudget || mp.budget || ''}
-        </div>
+        <div class="text-[11px] text-zinc-400 mt-0.5 truncate">${metaParts}</div>
       </div>
       <span class="text-[10px] px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-400 font-bold shrink-0">
         ~${mp.avgCalories || ''} ккал
@@ -94,6 +94,15 @@ function closeMealPlanModal() {
 function setMealSurveyField(field, value) {
   mealPlanSurveyDraft[field] = value;
   renderMealPlanModal();
+  haptic('light');
+}
+
+function fillMealCustomPrompt(text) {
+  const ta = document.getElementById('mp-custom-prompt');
+  if (ta) {
+    ta.value = text;
+    ta.focus();
+  }
   haptic('light');
 }
 
@@ -161,24 +170,35 @@ function renderMealPlanModal() {
         </div>
 
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
-          <div class="text-xs font-bold text-white">2. Бюджет на неделю</div>
-          ${renderSurveyChips('budget', ['до 3500 ₽', '4000–6000 ₽', '6000–9000 ₽', 'Без ограничений'])}
-          <input id="mp-custom-budget" type="text" placeholder="Или укажи точную сумму, например 5000 ₽..."
+          <div class="text-xs font-bold text-white">2. На сколько человек готовим и покупаем?</div>
+          ${renderSurveyChips('people', ['Только для себя', 'На двоих', 'Семья (3–4 чел)'])}
+          <input id="mp-custom-people" type="text" placeholder="Или укажи свой вариант (например: на двоих с девушкой)..."
             class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
         </div>
 
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
-          <div class="text-xs font-bold text-white">3. Сколько приёмов пищи удобно?</div>
-          ${renderSurveyChips('mealsPerDay', ['3 приёма', '4 приёма', '5 приёмов'])}
+          <div class="text-xs font-bold text-white">3. Бюджет на неделю (на всех)</div>
+          ${renderSurveyChips('budget', ['до 3500 ₽', '4000–6000 ₽', '6000–9000 ₽', 'Без ограничений'])}
+          <input id="mp-custom-budget" type="text" placeholder="Или укажи точную сумму, например 7000 ₽..."
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
         </div>
 
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
-          <div class="text-xs font-bold text-white">4. Формат готовки</div>
+          <div class="text-xs font-bold text-white">4. Сколько приёмов пищи удобно?</div>
+          ${renderSurveyChips('mealsPerDay', ['3 приёма', '4 приёма', '5 приёмов'])}
+          <input id="mp-custom-meals" type="text" placeholder="Или свой режим (например: 2 плотных + протеин)..."
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
+        </div>
+
+        <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div class="text-xs font-bold text-white">5. Формат готовки</div>
           ${renderSurveyChips('cooking', ['Просто и быстро (до 20 мин)', 'Готовлю на 2-3 дня вперёд', 'Разнообразно каждый день'])}
+          <input id="mp-custom-cooking" type="text" placeholder="Или свой вариант (например: без духовки, только сковорода)..."
+            class="w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-emerald-500" />
         </div>
 
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2">
-          <div class="text-xs font-bold text-white">5. Пожелания, аллергии, любимые продукты</div>
+          <div class="text-xs font-bold text-white">6. Пожелания, аллергии, любимые продукты</div>
           <textarea id="mp-survey-notes" rows="3" placeholder="Например: без рыбы, люблю творог и курицу, завтрак без готовки..."
             class="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white outline-none focus:border-emerald-500">${mealPlanSurveyDraft.notes || ''}</textarea>
         </div>
@@ -192,17 +212,44 @@ function renderMealPlanModal() {
     `;
   }
 
-  // 2. РЕЖИМ СВОЕГО ЗАПРОСА (ПРОМПТА)
+  // 2. РЕЖИМ СВОЕГО ЗАПРОСА (С БАЗОЙ И ШАБЛОНАМИ)
   if (mealPlanModalMode === 'custom') {
+    const targets = typeof calculateDailyMacroTargets === 'function'
+      ? calculateDailyMacroTargets()
+      : { calories: 2400, protein: 150, fat: 75, carbs: 260 };
+    const goalText = typeof getGoalNamesText === 'function' ? getGoalNamesText() : 'Похудение';
+    const activePlan = typeof getActivePlan === 'function' ? getActivePlan() : null;
+
+    const templates = [
+      'Пятёрочка, бюджет 6000 ₽ на двоих. Готовим одну еду на 2-3 дня вперёд, просто и сытно.',
+      'Максимально простой рацион для одного, до 4500 ₽/нед. Завтрак без готовки, обед и ужин мясо/курица + крупа.',
+      'Вкусный разнообразный рацион из ВкусВилла/Перекрёстка, без рыбы и грибов, 4 приёма пищи.'
+    ];
+
     bodyHtml = `
       <div class="space-y-4 pb-8">
-        <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-2.5">
-          <div class="text-xs font-bold text-white">Опиши свои пожелания в свободной форме</div>
-          <div class="text-[11px] text-zinc-400 leading-relaxed">
-            ИИ сам подтянет твою цель, норму КБЖУ, вес и график тренировок. Просто напиши про магазин, бюджет, продукты или режим дня.
+        <div class="bg-emerald-500/10 border border-emerald-500/25 rounded-2xl p-3.5 space-y-1">
+          <div class="text-[11px] font-bold text-emerald-400">✓ ИИ уже знает твою базу:</div>
+          <div class="text-[11px] text-zinc-300 leading-relaxed">
+            Цель: <strong>${goalText}</strong> · Норма: <strong>${targets.calories} ккал</strong> (Б ${targets.protein} / Ж ${targets.fat} / У ${targets.carbs}) · План: <strong>${activePlan?.title || 'Базовый'}</strong>
+          </div>
+        </div>
+
+        <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3">
+          <div class="text-xs font-bold text-white">Опиши свои пожелания</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="fillMealCustomPrompt('${templates[0]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
+              👫 На двоих (Пятёрочка)
+            </button>
+            <button type="button" onclick="fillMealCustomPrompt('${templates[1]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
+              ⚡ Просто и бюджетно
+            </button>
+            <button type="button" onclick="fillMealCustomPrompt('${templates[2]}')" class="text-[10px] px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-300 hover:border-emerald-500">
+              🥗 Вкусно и разнообразно
+            </button>
           </div>
           <textarea id="mp-custom-prompt" rows="5"
-            placeholder="Например: Составь рацион на неделю из Пятёрочки на 4500 ₽. Завтрак быстрый, на обед и ужин мясо/курица с крупой, без грибов и морепродуктов."
+            placeholder="Укажи магазин, бюджет, на сколько человек готовишь и что любишь/не ешь..."
             class="w-full bg-zinc-950 border border-zinc-800 rounded-xl p-3 text-xs text-white outline-none focus:border-emerald-500"></textarea>
         </div>
 
@@ -223,16 +270,15 @@ function renderMealPlanModal() {
 
     bodyHtml = `
       <div class="space-y-3.5 pb-10">
-        <!-- Краткая шапка плана -->
         <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3.5 space-y-2">
-          <div class="flex items-center justify-between text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span class="text-zinc-400">Магазин: <strong class="text-white">${mp.store || 'Любой'}</strong></span>
+            ${mp.people ? `<span class="text-zinc-400">Порции: <strong class="text-white">${mp.people}</strong></span>` : ''}
             <span class="text-emerald-400 font-bold">${mp.estimatedBudget || ''}</span>
           </div>
           ${mp.summary ? `<div class="text-[11px] text-zinc-300 leading-relaxed">${mp.summary}</div>` : ''}
         </div>
 
-        <!-- Переключатель Меню / Список покупок -->
         <div class="grid grid-cols-2 rounded-xl bg-[#13161c] border border-zinc-800 p-1 text-xs font-bold">
           <button onclick="setMealPlanViewTab('menu')" class="py-2 rounded-lg transition ${mealPlanViewTab === 'menu' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">
             🍽️ Меню (Пн–Вс)
@@ -243,7 +289,6 @@ function renderMealPlanModal() {
         </div>
 
         ${mealPlanViewTab === 'menu' ? `
-          <!-- Дни недели -->
           <div class="grid grid-cols-7 gap-1">
             ${days.map((d, idx) => `
               <button onclick="selectMealPlanDay(${idx})"
@@ -280,7 +325,6 @@ function renderMealPlanModal() {
             </div>
           ` : ''}
         ` : `
-          <!-- Список покупок в виде таблицы с чекбоксами -->
           <div class="bg-[#13161c] border border-zinc-800 rounded-2xl overflow-hidden">
             <table class="w-full text-xs text-left border-collapse">
               <thead class="bg-zinc-950 text-zinc-400 text-[10px] uppercase">
@@ -340,24 +384,33 @@ async function generateWeeklyMealPlan(mode) {
   let userRequirements = '';
   let chosenStore = mealPlanSurveyDraft.store;
   let chosenBudget = mealPlanSurveyDraft.budget;
+  let chosenPeople = mealPlanSurveyDraft.people;
 
   if (mode === 'survey') {
     const customStore = document.getElementById('mp-custom-store')?.value?.trim();
+    const customPeople = document.getElementById('mp-custom-people')?.value?.trim();
     const customBudget = document.getElementById('mp-custom-budget')?.value?.trim();
+    const customMeals = document.getElementById('mp-custom-meals')?.value?.trim();
+    const customCooking = document.getElementById('mp-custom-cooking')?.value?.trim();
     const notes = document.getElementById('mp-survey-notes')?.value?.trim() || '';
+
     if (customStore) chosenStore = customStore;
+    if (customPeople) chosenPeople = customPeople;
     if (customBudget) chosenBudget = customBudget;
+    const chosenMeals = customMeals || mealPlanSurveyDraft.mealsPerDay;
+    const chosenCooking = customCooking || mealPlanSurveyDraft.cooking;
     mealPlanSurveyDraft.notes = notes;
 
-    userRequirements = `Магазин: ${chosenStore}. Бюджет на неделю: ${chosenBudget}. Приёмов пищи в день: ${mealPlanSurveyDraft.mealsPerDay}. Формат готовки: ${mealPlanSurveyDraft.cooking}. Доп. пожелания: ${notes || 'нет'}.`;
+    userRequirements = `Магазин: ${chosenStore}. Готовим и покупаем на: ${chosenPeople}. Бюджет на неделю: ${chosenBudget}. Приёмов пищи в день: ${chosenMeals}. Формат готовки: ${chosenCooking}. Доп. пожелания: ${notes || 'нет'}.`;
   } else {
     const customPrompt = document.getElementById('mp-custom-prompt')?.value?.trim();
     if (!customPrompt) {
-      if (statusEl) statusEl.textContent = 'Напиши хотя бы пару слов о своих пожеланиях';
+      if (statusEl) statusEl.textContent = 'Напиши пожелания или выбери один из шаблонов выше';
       return;
     }
     chosenStore = 'По запросу';
     chosenBudget = '';
+    chosenPeople = '';
     userRequirements = customPrompt;
   }
 
@@ -380,10 +433,11 @@ async function generateWeeklyMealPlan(mode) {
       {
         role: 'system',
         content: `Ты опытный спортивный нутрициолог. Составь практичный план питания на 7 дней (Пн–Вс) и список покупок с примерными ценами в рублях (актуальные цены РФ).
-Учитывай дни тренировок (в тренировочные дни чуть больше углеводов вокруг тренировки).
+Если в пожеланиях указано несколько человек (например, на двоих или семья) — список покупок (shoppingList) и бюджет (estimatedBudget) рассчитывай НА ВСЕХ, а в меню (days) указывай порцию и КБЖУ для самого пользователя. Если какие-то детали не указаны, используй разумные стандарты (обычный супермаркет, средний бюджет, на 1 человека).
 Отвечай ТОЛЬКО валидным JSON без markdown:
 {
   "store": "Название магазина",
+  "people": "На 1 чел / На двоих",
   "estimatedBudget": "≈ 4 500 ₽",
   "avgCalories": 2400,
   "summary": "Короткое резюме плана (1-2 предложения)",
@@ -411,6 +465,7 @@ async function generateWeeklyMealPlan(mode) {
     state.mealPlan = {
       createdAt: new Date().toLocaleDateString('ru-RU'),
       store: String(parsed.store || chosenStore),
+      people: String(parsed.people || chosenPeople),
       estimatedBudget: String(parsed.estimatedBudget || chosenBudget),
       avgCalories: Number(parsed.avgCalories) || targets.calories,
       summary: String(parsed.summary || ''),
@@ -439,7 +494,6 @@ async function generateWeeklyMealPlan(mode) {
   }
 }
 
-// Автоматически подключаем рендер карточки к renderNutritionTab
 if (typeof renderNutritionTab === 'function') {
   const _origRenderNutritionTabMP = renderNutritionTab;
   renderNutritionTab = function () {

@@ -1,7 +1,8 @@
-// Живой чат с ИИ-тренером SETLAB: индивидуальная история переписки под каждый план + поддержка таблиц
+// Живой чат с ИИ-тренером SETLAB: таблицы + применение правок к тренировкам И к плану питания
 
 let pendingPlanPatch = null;
 let pendingPatchPlanId = null;
+let pendingMealPlanPatch = null;
 
 function formatChatMarkdown(rawText) {
   const esc = String(rawText || '')
@@ -66,8 +67,9 @@ function renderCoachChat() {
   if (chatList.length === 0) {
     chatList.push({
       role: 'assistant',
-      text: `Привет! Это личный чат по программе «${plan?.title || 'SETLAB'}». Спрашивай о технике, восстановлении, питании или попроси поменять упражнения прямо в этом плане.`,
-      hasPatch: false
+      text: `Привет! Это личный чат по программе «${plan?.title || 'SETLAB'}». Спрашивай о технике, восстановлении, питании или попроси изменить тренировки либо составить план питания.`,
+      hasPatch: false,
+      hasMealPatch: false
     });
     saveState();
   }
@@ -83,7 +85,10 @@ function renderCoachChat() {
       `;
     }
 
-    const isLastWithPatch = msg.hasPatch && pendingPlanPatch && pendingPatchPlanId === plan?.id && idx === chatList.length - 1;
+    const isLast = idx === chatList.length - 1;
+    const isLastWithPatch = msg.hasPatch && pendingPlanPatch && pendingPatchPlanId === plan?.id && isLast;
+    const isLastWithMealPatch = msg.hasMealPatch && pendingMealPlanPatch && isLast;
+
     return `
       <div class="flex items-start gap-2.5 animate-msg">
         <div class="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center font-black text-emerald-400 text-[10px] shrink-0 mt-0.5">AI</div>
@@ -91,11 +96,19 @@ function renderCoachChat() {
           <div class="space-y-0.5">${formatChatMarkdown(msg.text)}</div>
           ${isLastWithPatch ? `
             <button onclick="applyCoachPlanPatch()" class="w-full py-2 px-3 rounded-xl bg-emerald-500 text-zinc-950 font-bold text-xs">
-              ✓ Применить изменения в этот план
+              ✓ Применить изменения в план тренировок
             </button>
           ` : ''}
           ${msg.patchApplied ? `
-            <div class="text-[11px] text-emerald-400 font-semibold">✓ Изменения применены к плану</div>
+            <div class="text-[11px] text-emerald-400 font-semibold">✓ Изменения применены к плану тренировок</div>
+          ` : ''}
+          ${isLastWithMealPatch ? `
+            <button onclick="applyCoachMealPlanPatch()" class="w-full py-2 px-3 rounded-xl bg-sky-500 text-zinc-950 font-bold text-xs">
+              🍽️ ${state.mealPlan ? 'Заменить текущий план питания' : 'Сохранить как мой план питания'}
+            </button>
+          ` : ''}
+          ${msg.mealPatchApplied ? `
+            <div class="text-[11px] text-sky-400 font-semibold">✓ План питания сохранён во вкладке «Питание»</div>
           ` : ''}
         </div>
       </div>
@@ -111,6 +124,7 @@ function clearCoachChat() {
   state.coachChatsByPlan[key] = [];
   pendingPlanPatch = null;
   pendingPatchPlanId = null;
+  pendingMealPlanPatch = null;
   saveState();
   renderCoachChat();
   haptic('light');
@@ -158,6 +172,14 @@ async function sendCoachMessage() {
       }))
     }));
 
+    const targets = typeof calculateDailyMacroTargets === 'function'
+      ? calculateDailyMacroTargets()
+      : { calories: 2400, protein: 150, fat: 75, carbs: 260 };
+
+    const mealPlanCtx = state.mealPlan
+      ? `Текущий план питания: магазин ${state.mealPlan.store}, бюджет ${state.mealPlan.estimatedBudget}, ${state.mealPlan.people || ''}, ~${state.mealPlan.avgCalories} ккал.`
+      : 'План питания на неделю ещё не создан.';
+
     const planHistory = state.workoutHistory.filter(h => h.planTitle === plan.title).slice(0, 5);
     const dialogHistory = chatList.slice(-12).map(m => ({
       role: m.role === 'user' ? 'user' : 'assistant',
@@ -168,21 +190,23 @@ async function sendCoachMessage() {
       {
         role: 'system',
         content: `Ты персональный фитнес-тренер и нутрициолог SETLAB. Помни весь ход диалога по текущей программе "${plan.title}".
-Отвечай ТОЛЬКО валидным JSON без обёртки markdown: {"reply":"твой ответ на русском","updateDays":null}.
-Внутри поля "reply" используй компактные Markdown-таблицы (| Колонка | Колонка |) всегда, когда ответ содержит структурированные данные (сравнения, расписания, программы, прогрессию весов, списки покупок, КБЖУ) и таблица сделает ответ нагляднее. Для обычных коротких ответов таблицы не нужны.
-Если ученик просит изменить, заменить, добавить или убрать упражнения/нагрузку в текущем плане, верни в "updateDays" обновлённый массив всех дней текущей недели в формате [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе оставь "updateDays":null. Поле "type": "weighted", "bodyweight" (отжимания, подтягивания, брусья — weight: 0), "cardio" (weight: 0, setsCount: 1), "plank" (weight: 0).
-Профиль ученика: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
-Активный план: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
+Отвечай ТОЛЬКО валидным JSON без обёртки markdown: {"reply":"твой ответ на русском","updateDays":null,"updateMealPlan":null}.
+Внутри "reply" используй компактные Markdown-таблицы (| Колонка | Колонка |) всегда, когда ответ содержит структурированные данные (сравнения, расписания, программы, прогрессию весов, списки покупок, КБЖУ).
+1) Если ученик просит изменить/заменить/добавить упражнения в плане тренировок — верни в "updateDays" обновлённый массив дней текущей недели: [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название","enName":"Exact English Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе null.
+2) Если ученик просит составить, заменить или обновить план питания на неделю — верни в "updateMealPlan" объект: {"store":"Магазин","people":"На 1 чел / На двоих","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Краткое резюме","shoppingList":[{"item":"Продукт","qty":"1 кг","price":"400 ₽"}],"days":[{"day":"Пн","isWorkoutDay":true,"totalKcal":2400,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}]}, иначе null.
+Профиль: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), норма КБЖУ: ${targets.calories} ккал (Б ${targets.protein}, Ж ${targets.fat}, У ${targets.carbs}), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
+Активный план тренировок: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}. ${mealPlanCtx}
 Текущие дни недели: ${JSON.stringify(compactDays)}.
-История тренировок по этому плану: ${JSON.stringify(planHistory)}.`
+История тренировок: ${JSON.stringify(planHistory)}.`
       },
       ...dialogHistory
     ];
 
-    const parsed = await callAI(messagesPayload, 0.5);
+    const parsed = await callAI(messagesPayload, 0.5, null, { maxTokens: 4000, reasoningEffort: 'none' });
 
     const replyText = String(parsed?.reply || 'Готово, учёл твои пожелания.');
     const hasDaysUpdate = Array.isArray(parsed?.updateDays) && parsed.updateDays.length > 0;
+    const hasMealUpdate = Boolean(parsed?.updateMealPlan && Array.isArray(parsed.updateMealPlan.days) && parsed.updateMealPlan.days.length > 0);
 
     if (hasDaysUpdate) {
       pendingPlanPatch = parsed.updateDays;
@@ -192,11 +216,15 @@ async function sendCoachMessage() {
       pendingPatchPlanId = null;
     }
 
+    pendingMealPlanPatch = hasMealUpdate ? parsed.updateMealPlan : null;
+
     chatList.push({
       role: 'assistant',
       text: replyText,
       hasPatch: hasDaysUpdate,
-      patchApplied: false
+      patchApplied: false,
+      hasMealPatch: hasMealUpdate,
+      mealPatchApplied: false
     });
     saveState();
     renderCoachChat();
@@ -205,7 +233,8 @@ async function sendCoachMessage() {
     chatList.push({
       role: 'assistant',
       text: `Не удалось связаться с тренером: ${err.message}`,
-      hasPatch: false
+      hasPatch: false,
+      hasMealPatch: false
     });
     saveState();
     renderCoachChat();
@@ -267,5 +296,39 @@ function applyCoachPlanPatch() {
   saveState();
   renderCoachChat();
   renderAll();
+  haptic('success');
+}
+
+function applyCoachMealPlanPatch() {
+  if (!pendingMealPlanPatch) return;
+  const p = pendingMealPlanPatch;
+
+  state.mealPlan = {
+    createdAt: new Date().toLocaleDateString('ru-RU'),
+    store: String(p.store || 'По запросу'),
+    people: String(p.people || ''),
+    estimatedBudget: String(p.estimatedBudget || ''),
+    avgCalories: Number(p.avgCalories) || 2400,
+    summary: String(p.summary || ''),
+    shoppingList: (Array.isArray(p.shoppingList) ? p.shoppingList : []).map(i => ({
+      item: String(i.item || ''),
+      qty: String(i.qty || ''),
+      price: String(i.price || ''),
+      checked: false
+    })),
+    days: Array.isArray(p.days) ? p.days : []
+  };
+
+  const chatList = getActivePlanChat();
+  const lastMsg = chatList[chatList.length - 1];
+  if (lastMsg) {
+    lastMsg.hasMealPatch = false;
+    lastMsg.mealPatchApplied = true;
+  }
+  pendingMealPlanPatch = null;
+
+  saveState();
+  renderCoachChat();
+  if (typeof renderMealPlanCard === 'function') renderMealPlanCard();
   haptic('success');
 }
