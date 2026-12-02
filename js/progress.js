@@ -1,6 +1,7 @@
 // Модуль прогресса, детальной карты мышц (13 групп) и восстановления SETLAB
 
 let muscleMapMode = 'week'; // 'week' | 'month' | 'recovery'
+let muscleMapScope = 'all'; // 'all' | 'plan'
 let selectedMuscleZoneId = null; // null = общая сводка без выделения конкретной мышцы
 
 const MUSCLE_ZONES = [
@@ -25,8 +26,13 @@ function setMuscleMapMode(mode) {
   haptic('light');
 }
 
+function setMuscleMapScope(scope) {
+  muscleMapScope = scope;
+  renderProgressTab();
+  haptic('light');
+}
+
 function selectMuscleZone(zoneId) {
-  // Повторный клик по выбранной мышце или передача null снимает выделение
   selectedMuscleZoneId = (selectedMuscleZoneId === zoneId) ? null : zoneId;
   renderProgressTab();
   haptic('light');
@@ -80,7 +86,14 @@ function calculateMuscleAnalytics() {
     };
   });
 
-  (state.workoutHistory || []).forEach((h, idx) => {
+  const activePlanForScope = typeof getActivePlan === 'function' ? getActivePlan() : null;
+  const scopedHistory = (state.workoutHistory || []).filter(h => {
+    if (muscleMapScope !== 'plan' || !activePlanForScope) return true;
+    if (h.sessionKey && h.sessionKey.startsWith(activePlanForScope.id + '_')) return true;
+    return h.planTitle === activePlanForScope.title;
+  });
+
+  scopedHistory.forEach((h, idx) => {
     const ts = parseHistoryTimestamp(h, idx);
     const hoursAgo = Math.max(0.5, (nowMs - ts) / 3600000);
 
@@ -112,8 +125,7 @@ function calculateMuscleAnalytics() {
   });
 
   // Учитываем уже выполненные подходы в активной незавершённой тренировке
-  const activePlan = typeof getActivePlan === 'function' ? getActivePlan() : null;
-  const activeDay = activePlan?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
+  const activeDay = activePlanForScope?.weeks?.[state.activeWeek]?.days?.[state.activeDay];
   if (activeDay && !activeDay.completed) {
     (activeDay.exercises || []).forEach(ex => {
       const doneSets = (ex.sets || []).filter(s => s.done);
@@ -486,7 +498,7 @@ function renderProgressTab() {
     `;
   }
 
-  // 2. Карточка «Карта мышц»: 3 режима (Неделя | 4 недели | Восстановление)
+  // 2. Карточка «Карта мышц»: фильтр планов + 3 режима (Неделя | 4 недели | Восстановление)
   const recoveryCard = document.getElementById('prog-recovery-card');
   if (recoveryCard) {
     const isRec = muscleMapMode === 'recovery';
@@ -495,7 +507,6 @@ function renderProgressTab() {
     let detailsBlockHtml = '';
 
     if (activeZone) {
-      // Показана конкретная выбранная мышца + кнопка ✕ для сброса выделения
       const activeSets = isMonth ? activeZone.monthSets : activeZone.weekSets;
       const activeExList = isMonth ? activeZone.monthExercises : activeZone.weekExercises;
 
@@ -559,7 +570,6 @@ function renderProgressTab() {
           </div>
         `;
     } else {
-      // Ничего не выбрано → Общая сводка
       if (isRec) {
         detailsBlockHtml = `
           <div class="bg-zinc-950 border border-zinc-800 rounded-2xl p-3 space-y-2">
@@ -611,10 +621,15 @@ function renderProgressTab() {
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-black uppercase tracking-wider text-white">Карта мышц</span>
         <div class="flex rounded-xl bg-zinc-950 border border-zinc-800 p-0.5 text-[10px] font-bold">
-          <button onclick="setMuscleMapMode('week')" class="px-2 py-1 rounded-lg transition ${muscleMapMode === 'week' ? 'bg-blue-500 text-white' : 'text-zinc-400'}">Неделя</button>
-          <button onclick="setMuscleMapMode('month')" class="px-2 py-1 rounded-lg transition ${muscleMapMode === 'month' ? 'bg-blue-500 text-white' : 'text-zinc-400'}">4 нед.</button>
-          <button onclick="setMuscleMapMode('recovery')" class="px-2 py-1 rounded-lg transition ${isRec ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">Восст.</button>
+          <button onclick="setMuscleMapScope('all')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'all' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Общий прогресс</button>
+          <button onclick="setMuscleMapScope('plan')" class="px-2 py-1 rounded-lg transition ${muscleMapScope === 'plan' ? 'bg-zinc-800 text-white' : 'text-zinc-500'}">Текущий план</button>
         </div>
+      </div>
+
+      <div class="grid grid-cols-3 rounded-xl bg-zinc-950 border border-zinc-800 p-0.5 text-[11px] font-bold text-center">
+        <button onclick="setMuscleMapMode('week')" class="py-1.5 rounded-lg transition ${muscleMapMode === 'week' ? 'bg-blue-500 text-white' : 'text-zinc-400'}">Неделя</button>
+        <button onclick="setMuscleMapMode('month')" class="py-1.5 rounded-lg transition ${muscleMapMode === 'month' ? 'bg-blue-500 text-white' : 'text-zinc-400'}">4 недели</button>
+        <button onclick="setMuscleMapMode('recovery')" class="py-1.5 rounded-lg transition ${isRec ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400'}">Восстановление</button>
       </div>
 
       <div class="bg-zinc-950/90 border border-zinc-800/90 rounded-2xl p-3 space-y-2.5">

@@ -493,6 +493,7 @@ function renderPlanNavigation() {
   const dayContainer = document.getElementById('day-selector');
   const todayIso = getTodayIsoDate();
 
+  // Чистые кнопки дней без перегруженного списка мышц
   dayContainer.innerHTML = currentWeek.days.map((d, idx) => {
     const active = idx === state.activeDay;
     const isToday = d.scheduledDate === todayIso;
@@ -501,8 +502,8 @@ function renderPlanNavigation() {
 
     return `
       <button onclick="selectDay(${idx})"
-        class="shrink-0 px-3 py-2 rounded-xl text-xs font-semibold border transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : d.skipped ? 'bg-zinc-950/60 border-zinc-800/60 text-zinc-500' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-        ${statusMark}${d.dayName}${shortDate ? ` (${shortDate})` : ''} · ${d.focus}
+        class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : d.skipped ? 'bg-zinc-950/60 border-zinc-800/60 text-zinc-500' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+        ${statusMark}${d.dayName}${shortDate ? ` (${shortDate})` : ''}
       </button>
     `;
   }).join('');
@@ -510,14 +511,38 @@ function renderPlanNavigation() {
   const activeDayObj = currentWeek.days[state.activeDay];
   const isLocked = Boolean(activeDayObj?.completed || activeDayObj?.skipped);
   const statusSuffix = activeDayObj?.completed
-    ? ' · Завершено'
+    ? 'Завершено'
     : activeDayObj?.skipped
-      ? ' · Пропущено'
-      : (activeDayObj?.scheduledDate === todayIso ? ' · Сегодня' : '');
+      ? 'Пропущено'
+      : (activeDayObj?.scheduledDate === todayIso ? 'Сегодня' : 'Запланировано');
 
   document.getElementById('plan-subtitle').textContent = activeDayObj
-    ? `${activeDayObj.focus}${statusSuffix}`
+    ? `${activeDayObj.dayName} · ${statusSuffix}`
     : '';
+
+  // Сводка по текущей неделе и выбранному дню
+  const summaryBox = document.getElementById('plan-context-summary');
+  if (summaryBox && activeDayObj) {
+    const weekPhases = [
+      'Втягивающая неделя: ставим технику, подбираем комфортные рабочие веса и запускаем адаптацию.',
+      'Рабочий объём: плавно повышаем нагрузку и закрепляем прогрессию в базовых движениях.',
+      'Пик цикла: максимальный рабочий объём для стимуляции роста силы и мышц.',
+      'Закрепление и разгрузка: фиксируем новые веса без перетрена перед следующим циклом.'
+    ];
+    const weekNote = plan.weeksCount > 1
+      ? (weekPhases[state.activeWeek] || weekPhases[1])
+      : 'Разовая тренировка под твою текущую цель и доступный инвентарь.';
+
+    const exCount = (activeDayObj.exercises || []).length;
+    summaryBox.innerHTML = `
+      <div class="text-zinc-400 leading-snug">
+        <span class="text-emerald-400 font-bold">Неделя ${state.activeWeek + 1}:</span> ${weekNote}
+      </div>
+      <div class="pt-1.5 border-t border-zinc-800/80 text-zinc-300 leading-snug">
+        <span class="text-white font-bold">Фокус дня (${activeDayObj.dayName}):</span> ${activeDayObj.focus} · <span class="text-zinc-400">${exCount} упр.</span>
+      </div>
+    `;
+  }
 
   const topActions = document.getElementById('workout-top-actions');
   if (topActions) topActions.classList.toggle('hidden', isLocked);
@@ -1226,6 +1251,7 @@ function renderBottomWorkoutFooter(dayObj) {
         ${miniMap}
 
         ${sum.note ? `<div class="text-[11px] text-zinc-300 bg-zinc-950/80 border border-zinc-800 rounded-xl p-2.5">💬 Твой отзыв: ${sum.note}</div>` : ''}
+        ${sum.aiTip ? `<div class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-2.5 leading-relaxed">🤖 <span class="font-bold">Тренер ИИ:</span> ${sum.aiTip}</div>` : ''}
 
         <button onclick="reopenCompletedDay()" class="w-full py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">
           ↻ Сбросить и пройти этот день заново
@@ -1587,7 +1613,13 @@ async function completeWorkoutAndProgress(useAI) {
         nextWeekSameDay.exercises = mapAiExercises(parsed.nextWeekExercises, 'Прогрессия ИИ', 'prog');
       }
 
-      setStatus(parsed?.nextDayTip ? `ИИ: ${parsed.nextDayTip}` : 'Ближайшая тренировка и следующая неделя адаптированы!');
+      if (parsed?.nextDayTip) {
+      currentDay.summary.aiTip = parsed.nextDayTip;
+      if (state.workoutHistory[0]?.id === histId) {
+        state.workoutHistory[0].aiTip = parsed.nextDayTip;
+      }
+    }
+    setStatus('Ближайшая тренировка и следующая неделя адаптированы!');
     } catch (err) {
       setStatus(`Сохранено в журнал (автопересчёт: ${err.message})`, true);
     } finally {
