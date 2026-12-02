@@ -686,11 +686,18 @@ function renderProgressTab() {
     `;
   }
 
-  // 3. Лучшие рабочие веса
+// 3. Лучшие рабочие веса (учитывают фильтр: Общий прогресс / Текущий план)
   const recordsCard = document.getElementById('prog-records-card');
   if (recordsCard) {
+    const activePlanForRecords = typeof getActivePlan === 'function' ? getActivePlan() : null;
+    const recordsHistory = (state.workoutHistory || []).filter(h => {
+      if (muscleMapScope !== 'plan' || !activePlanForRecords) return true;
+      if (h.sessionKey && h.sessionKey.startsWith(activePlanForRecords.id + '_')) return true;
+      return h.planTitle === activePlanForRecords.title;
+    });
+
     const bestByEx = {};
-    (state.workoutHistory || []).forEach(h => {
+    recordsHistory.forEach(h => {
       (h.exercises || []).forEach(ex => {
         if (ex.type === 'cardio' || ex.type === 'plank') return;
         const maxW = Math.max(Number(ex.weight) || 0, ...((ex.setsDetail || []).map(sd => Number(sd.weight) || 0)));
@@ -700,10 +707,11 @@ function renderProgressTab() {
       });
     });
     const topRecords = Object.values(bestByEx).sort((a, b) => b.weight - a.weight).slice(0, 5);
+    const scopeHint = muscleMapScope === 'plan' ? 'текущий план' : 'за всё время';
 
     recordsCard.innerHTML = topRecords.length === 0
-      ? `<div class="text-xs font-bold text-white mb-1">🏆 Рабочие рекорды</div><div class="text-[11px] text-zinc-500">Заверши тренировку с весами — здесь появятся лучшие показатели.</div>`
-      : `<div class="text-xs font-bold text-white mb-2">🏆 Лучшие рабочие веса</div>
+      ? `<div class="text-xs font-bold text-white mb-1">🏆 Лучшие рабочие веса <span class="text-[10px] font-normal text-zinc-500">(${scopeHint})</span></div><div class="text-[11px] text-zinc-500">Заверши тренировку с весами — здесь появятся лучшие показатели.</div>`
+      : `<div class="text-xs font-bold text-white mb-2">🏆 Лучшие рабочие веса <span class="text-[10px] font-normal text-zinc-500">(${scopeHint})</span></div>
          <div class="space-y-1.5">
            ${topRecords.map(r => `
              <div class="flex items-center justify-between px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800/80 text-xs">
