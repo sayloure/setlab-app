@@ -1,18 +1,16 @@
-// Клиент для обращения к Cloudflare Worker (AnyModel + автоматический резерв OpenRouter)
+// Клиент для обращения к VPS API (AnyModel + автоматический резерв OpenRouter)
 const WORKER_URL = 'https://api.setlab.pro';
 
-// Модели AnyModel для текстовых задач (сначала быстрая DeepSeek, резерв Qwen)
+// Модели AnyModel для текстовых задач
 const TEXT_MODELS_CHAIN = [
-  // 'cx/gpt-6-luna',
-  'qwen/qwen3.8-max',
+  'cx/gpt-6-luna',
   'am/free'
 ];
 
 // Модели AnyModel для распознавания фото еды (Vision)
 const VISION_MODELS_CHAIN = [
-  // 'cx/gpt-6-luna',
+  'cx/gpt-6-luna',
   'ds/deepseek-v4-flash-vision',
-  'qwen/qwen3.8-max',
   'am/free'
 ];
 
@@ -31,9 +29,12 @@ async function requestSingleModel(messages, temperature, model, fallbackModel, o
     temperature,
     model,
     fallbackModel,
-    max_tokens: options.maxTokens || 2500,
-    reasoning_effort: options.reasoningEffort || 'none'
+    max_tokens: options.maxTokens || 6500
   };
+
+  if (options.reasoningEffort && options.reasoningEffort !== 'none') {
+    payload.reasoning_effort = options.reasoningEffort;
+  }
 
   const response = await fetch(WORKER_URL, {
     method: 'POST',
