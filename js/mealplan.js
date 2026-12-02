@@ -432,7 +432,7 @@ function renderMealPlanModal() {
     const mp = state.mealPlan;
     const days = mp.days || [];
     const activeDay = days[mealPlanSelectedDayIdx] || days[0];
-    const activeDayIАnfo = getMealPlanDayInfo(mp, mealPlanSelectedDayIdx);
+    const activeDayInfo = getMealPlanDayInfo(mp, mealPlanSelectedDayIdx);
 
     bodyHtml = `
       <div class="space-y-3.5 pb-10">
