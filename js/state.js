@@ -156,6 +156,9 @@ const starterPlan = createStarterPlan();
 const savedProfile = { ...DEFAULT_PROFILE, ...(JSON.parse(localStorage.getItem('setlab_profile')) || {}) };
 const savedWeightLog = JSON.parse(localStorage.getItem('setlab_weight_log'));
 const savedCoachChats = JSON.parse(localStorage.getItem('setlab_coach_chats_by_plan'));
+const savedNutritionLog = JSON.parse(localStorage.getItem('setlab_nutrition_log'));
+const savedWaterLog = JSON.parse(localStorage.getItem('setlab_water_log'));
+const savedCustomMacros = JSON.parse(localStorage.getItem('setlab_custom_macros'));
 
 const state = {
   onboarded: localStorage.getItem('setlab_onboarded') === 'true',
@@ -168,7 +171,10 @@ const state = {
   dailyGenerations: JSON.parse(localStorage.getItem('setlab_daily_gen')) || { date: '', count: 0 },
   workoutHistory: JSON.parse(localStorage.getItem('setlab_history')) || [],
   coachChatsByPlan: (savedCoachChats && typeof savedCoachChats === 'object') ? savedCoachChats : {},
-  weightLog: Array.isArray(savedWeightLog) ? savedWeightLog : []
+  weightLog: Array.isArray(savedWeightLog) ? savedWeightLog : [],
+  nutritionLog: (savedNutritionLog && typeof savedNutritionLog === 'object') ? savedNutritionLog : {},
+  waterLog: (savedWaterLog && typeof savedWaterLog === 'object') ? savedWaterLog : {},
+  customMacros: savedCustomMacros || null
 };
 
 function saveState() {
@@ -183,6 +189,9 @@ function saveState() {
   localStorage.setItem('setlab_history', JSON.stringify(state.workoutHistory));
   localStorage.setItem('setlab_coach_chats_by_plan', JSON.stringify(state.coachChatsByPlan));
   localStorage.setItem('setlab_weight_log', JSON.stringify(state.weightLog));
+  localStorage.setItem('setlab_nutrition_log', JSON.stringify(state.nutritionLog));
+  localStorage.setItem('setlab_water_log', JSON.stringify(state.waterLog));
+  localStorage.setItem('setlab_custom_macros', JSON.stringify(state.customMacros));
 }
 
 function getActivePlan() {

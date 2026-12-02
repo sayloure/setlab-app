@@ -1929,7 +1929,7 @@ function deletePlan(planId) {
 }
 
 function resetFullAccount() {
-  const confirmed = confirm('Точно сбросить весь аккаунт, планы, историю веса и переписку с тренером? Вы начнёте с чистого листа.');
+  const confirmed = confirm('Точно сбросить весь аккаунт, планы, дневник питания, историю веса и переписку с тренером? Вы начнёте с чистого листа.');
   if (!confirmed) return;
 
   localStorage.removeItem('setlab_onboarded');
@@ -1944,6 +1944,9 @@ function resetFullAccount() {
   localStorage.removeItem('setlab_coach_chat');
   localStorage.removeItem('setlab_coach_chats_by_plan');
   localStorage.removeItem('setlab_weight_log');
+  localStorage.removeItem('setlab_nutrition_log');
+  localStorage.removeItem('setlab_water_log');
+  localStorage.removeItem('setlab_custom_macros');
 
   haptic('success');
   location.reload();
@@ -2031,13 +2034,16 @@ function setDefaultRest(sec) {
 
 function switchTab(tab) {
   document.getElementById('tab-workout').classList.toggle('hidden', tab !== 'workout');
+  document.getElementById('tab-nutrition').classList.toggle('hidden', tab !== 'nutrition');
   document.getElementById('tab-coach').classList.toggle('hidden', tab !== 'coach');
   document.getElementById('tab-settings').classList.toggle('hidden', tab !== 'settings');
 
-  document.getElementById('nav-workout').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'workout' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-coach').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'coach' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-settings').className = `flex flex-col items-center justify-center text-xs font-semibold ${tab === 'settings' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-workout').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'workout' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-nutrition').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'nutrition' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-coach').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'coach' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  document.getElementById('nav-settings').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'settings' ? 'text-emerald-400' : 'text-zinc-500'}`;
 
+  if (tab === 'nutrition' && typeof renderNutritionTab === 'function') renderNutritionTab();
   if (tab === 'coach') renderCoachChat();
   haptic('light');
 }

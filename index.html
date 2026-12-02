@@ -6,7 +6,7 @@
   <title>SETLAB</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="css/styles.css?v=15" />
+  <link rel="stylesheet" href="css/styles.css?v=16" />
 </head>
 <body class="pb-28">
 
@@ -120,7 +120,38 @@
       <div id="finish-workout-box" class="pt-1 space-y-2.5"></div>
     </section>
 
-    <!-- ВКЛАДКА 2: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ (ИНДИВИДУАЛЬНЫЙ ПОД КАЖДЫЙ ПЛАН) -->
+    <!-- ВКЛАДКА 2: ПИТАНИЕ И СКАНЕР КБЖУ ПО ФОТО -->
+    <section id="tab-nutrition" class="hidden space-y-3.5">
+      <!-- Переключатель даты дневника -->
+      <div class="flex items-center justify-between bg-[#13161c] border border-zinc-800 rounded-2xl px-3 py-2">
+        <button onclick="shiftNutritionDate(-1)" class="w-8 h-8 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs font-bold">←</button>
+        <div id="nutr-date-label" class="text-xs font-bold text-white">Сегодня</div>
+        <button onclick="shiftNutritionDate(1)" class="w-8 h-8 rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-300 text-xs font-bold">→</button>
+      </div>
+
+      <!-- Сводка КБЖУ и воды -->
+      <div id="nutr-summary-card" class="bg-[#13161c] border border-zinc-800 rounded-2xl p-4 space-y-3"></div>
+
+      <!-- Кнопки добавления еды: По фото (главная) и Вручную / текстом -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button onclick="openFoodScannerModal(true)"
+          class="py-3.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-black flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-950/30 transition">
+          <span>📷 По фото (ИИ)</span>
+        </button>
+        <button onclick="openFoodScannerModal(false)"
+          class="py-3.5 px-3 rounded-2xl bg-[#13161c] hover:bg-zinc-900 border border-zinc-800 text-zinc-200 text-xs font-bold flex items-center justify-center gap-1.5 transition">
+          <span>✏️ Вписать / Поиск</span>
+        </button>
+      </div>
+
+      <!-- Дневник приёмов пищи -->
+      <div class="space-y-2">
+        <div class="text-xs font-semibold text-zinc-400 px-0.5">Дневник приёмов пищи</div>
+        <div id="nutr-meals-list" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- ВКЛАДКА 3: ЖИВОЙ ЧАТ С ИИ-ТРЕНЕРОМ -->
     <section id="tab-coach" class="hidden flex flex-col h-[calc(100vh-135px)]">
       <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3 mb-3 flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2.5 min-w-0 pr-2">
@@ -161,7 +192,7 @@
       </div>
     </section>
 
-    <!-- ВКЛАДКА 3: ПЛАНЫ, ВЕС И ПРОФИЛЬ -->
+    <!-- ВКЛАДКА 4: ПЛАНЫ, ВЕС И ПРОФИЛЬ -->
     <section id="tab-settings" class="hidden space-y-4">
       <div class="flex items-center justify-between">
         <h1 class="text-lg font-bold text-white">Планы, вес и профиль</h1>
@@ -233,6 +264,129 @@
     </section>
   </main>
 
+  <!-- МОДАЛКА СКАНЕРА ЕДЫ ПО ФОТО И РАСЧЁТА КБЖУ -->
+  <div id="food-scanner-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet max-h-[88vh] overflow-y-auto no-scrollbar">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Добавить приём пищи</h3>
+          <p class="text-[11px] text-zinc-400">Сфоткай блюдо или опиши словами — ИИ посчитает КБЖУ</p>
+        </div>
+        <button onclick="closeFoodScannerModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <!-- Выбор приёма пищи -->
+      <div id="food-meal-type-chips" class="grid grid-cols-4 gap-1.5"></div>
+
+      <!-- Скрытый input для камеры / галереи -->
+      <input id="food-photo-input" type="file" accept="image/*" onchange="handleFoodPhotoSelected(event)" class="hidden" />
+
+      <button type="button" onclick="document.getElementById('food-photo-input').click()"
+        class="w-full py-3 rounded-2xl bg-zinc-950 hover:bg-zinc-900 border border-dashed border-emerald-500/50 text-emerald-400 text-xs font-bold flex items-center justify-center gap-2 transition">
+        <span>📷 Сделать фото / Выбрать из галереи</span>
+      </button>
+
+      <!-- Превью загруженного фото -->
+      <div id="food-preview-img-wrap" class="hidden bg-zinc-950 border border-zinc-800 rounded-2xl p-2">
+        <img id="food-preview-img" src="" alt="Блюдо" class="w-full max-h-44 object-cover rounded-xl" />
+      </div>
+
+      <!-- Текстовый ввод или уточнение к фото -->
+      <div class="flex gap-2">
+        <input id="food-text-input" type="text" placeholder="Например: куриная грудка 200г, гречка 150г и салат"
+          onkeydown="if(event.key==='Enter') analyzeFoodByText()"
+          class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        <button id="food-text-analyze-btn" onclick="analyzeFoodByText()"
+          class="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-emerald-400 shrink-0">
+          Считать
+        </button>
+      </div>
+
+      <div id="food-scan-status" class="text-[11px] text-center text-zinc-400 min-h-[16px]"></div>
+
+      <!-- Редактор распознанного блюда перед добавлением в дневник -->
+      <div id="food-result-editor" class="hidden bg-zinc-950 border border-emerald-500/40 rounded-2xl p-3.5 space-y-3 animate-msg">
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="text-[10px] text-zinc-400 block">Название блюда</label>
+            <input id="food-res-name" type="text" class="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-white mt-0.5 outline-none" />
+          </div>
+          <div>
+            <label class="text-[10px] text-zinc-400 block">Вес (г)</label>
+            <input id="food-res-weight" type="number" oninput="recalculateFoodByWeightChange()"
+              class="w-full bg-zinc-900 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs font-bold text-emerald-400 text-center mt-0.5 outline-none" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2">
+            <label class="text-[10px] text-zinc-400 block">Ккал</label>
+            <input id="food-res-cal" type="number" class="w-full bg-transparent text-xs font-black text-white text-center mt-0.5 outline-none" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2">
+            <label class="text-[10px] text-sky-400 block">Белки</label>
+            <input id="food-res-prot" type="number" class="w-full bg-transparent text-xs font-bold text-white text-center mt-0.5 outline-none" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2">
+            <label class="text-[10px] text-amber-400 block">Жиры</label>
+            <input id="food-res-fat" type="number" class="w-full bg-transparent text-xs font-bold text-white text-center mt-0.5 outline-none" />
+          </div>
+          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-2">
+            <label class="text-[10px] text-emerald-400 block">Углев.</label>
+            <input id="food-res-carb" type="number" class="w-full bg-transparent text-xs font-bold text-white text-center mt-0.5 outline-none" />
+          </div>
+        </div>
+
+        <div id="food-res-tip" class="hidden text-[11px] text-zinc-300 bg-zinc-900/80 rounded-xl p-2"></div>
+
+        <button onclick="saveFoodEntryToDiary()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+          ✓ Добавить в дневник питания
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- МОДАЛКА НАСТРОЙКИ СУТОЧНОЙ НОРМЫ КБЖУ -->
+  <div id="macro-targets-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
+    <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold text-white">Норма КБЖУ в день</h3>
+          <p class="text-[11px] text-zinc-400">Авторасчёт под твой вес и цель или свои цифры</p>
+        </div>
+        <button onclick="closeMacroTargetsModal()" class="w-8 h-8 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-400 text-xs">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2.5">
+        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+          <label class="text-[10px] text-zinc-400 block">Калории (ккал)</label>
+          <input id="target-cal-in" type="number" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+        </div>
+        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+          <label class="text-[10px] text-sky-400 block">Белки (г)</label>
+          <input id="target-prot-in" type="number" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+        </div>
+        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+          <label class="text-[10px] text-amber-400 block">Жиры (г)</label>
+          <input id="target-fat-in" type="number" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+        </div>
+        <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-2.5">
+          <label class="text-[10px] text-emerald-400 block">Углеводы (г)</label>
+          <input id="target-carb-in" type="number" class="w-full bg-transparent text-base font-bold text-white outline-none mt-0.5" />
+        </div>
+      </div>
+
+      <div class="space-y-2">
+        <button onclick="saveCustomMacroTargets()" class="w-full py-3 rounded-xl bg-emerald-500 text-zinc-950 text-xs font-black">
+          Сохранить свои цели КБЖУ
+        </button>
+        <button onclick="resetAutoMacroTargets()" class="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-zinc-300 text-xs font-semibold">
+          ↻ Вернуть авторасчёт по формуле
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- МОДАЛКА ЗАМЕРА ВЕСА -->
   <div id="weight-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3.5 animate-sheet">
@@ -296,7 +450,7 @@
     </div>
   </div>
 
-  <!-- МОДАЛКА ТЕХНИКИ И ВИДЕО УПРАЖНЕНИЯ (z-[55] чтобы открываться поверх поиска и онбординга) -->
+  <!-- МОДАЛКА ТЕХНИКИ И ВИДЕО УПРАЖНЕНИЯ -->
   <div id="exercise-modal" class="hidden fixed inset-0 z-[55] bg-black/80 backdrop-blur-sm flex items-end justify-center p-4">
     <div class="w-full max-w-md bg-[#13161c] border border-zinc-800 rounded-3xl p-4 space-y-3 animate-sheet max-h-[86vh] flex flex-col">
       <div class="flex items-start justify-between gap-2 shrink-0">
@@ -443,26 +597,30 @@
     </div>
   </div>
 
-  <!-- Нижняя навигация -->
+  <!-- Нижняя навигация (4 вкладки) -->
   <nav id="bottom-nav" class="fixed bottom-0 left-0 right-0 z-20 bg-[#090a0d]/95 backdrop-blur border-t border-zinc-800">
-    <div class="max-w-md mx-auto grid grid-cols-3 h-14">
-      <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center text-emerald-400 text-xs font-semibold">
+    <div class="max-w-md mx-auto grid grid-cols-4 h-14">
+      <button onclick="switchTab('workout')" id="nav-workout" class="flex flex-col items-center justify-center text-emerald-400 text-[11px] font-semibold">
         <span>Тренировка</span>
       </button>
-      <button onclick="switchTab('coach')" id="nav-coach" class="flex flex-col items-center justify-center text-zinc-500 text-xs font-semibold">
+      <button onclick="switchTab('nutrition')" id="nav-nutrition" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
+        <span>Питание</span>
+      </button>
+      <button onclick="switchTab('coach')" id="nav-coach" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
         <span>ИИ-Тренер</span>
       </button>
-      <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center text-zinc-500 text-xs font-semibold">
-        <span>Планы и Профиль</span>
+      <button onclick="switchTab('settings')" id="nav-settings" class="flex flex-col items-center justify-center text-zinc-500 text-[11px] font-semibold">
+        <span>Профиль</span>
       </button>
     </div>
   </nav>
 
-  <script src="js/state.js?v=15"></script>
-  <script src="js/api.js?v=15"></script>
-  <script src="js/exercises-db.js?v=15"></script>
-  <script src="js/onboarding.js?v=15"></script>
-  <script src="js/coach.js?v=15"></script>
-  <script src="js/app.js?v=15"></script>
+  <script src="js/state.js?v=16"></script>
+  <script src="js/api.js?v=16"></script>
+  <script src="js/exercises-db.js?v=16"></script>
+  <script src="js/onboarding.js?v=16"></script>
+  <script src="js/coach.js?v=16"></script>
+  <script src="js/nutrition.js?v=16"></script>
+  <script src="js/app.js?v=16"></script>
 </body>
 </html>
