@@ -1498,12 +1498,24 @@ async function completeWorkoutAndProgress(useAI) {
   if (useAI) {
     aiBtn.disabled = true;
     statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-    statusEl.textContent = 'ИИ анализирует каждый подход, пропуски и корректирует программу...';
+    statusEl.textContent = 'ИИ анализирует подходы, восстановление и корректирует ближайшие тренировки...';
 
     try {
-      const nextSameWeekDay = currentWeek.days[state.activeDay + 1] || null;
-      const nextWeekDay = plan.weeks[state.activeWeek + 1]?.days?.[state.activeDay] || null;
+      // Ближайшая следующая тренировка по графику (в этой же неделе или первый день следующей)
+      let nextSessionDay = currentWeek.days[state.activeDay + 1] || null;
+      if (!nextSessionDay || nextSessionDay.completed || nextSessionDay.skipped) {
+        const nextWeekFirst = plan.weeks[state.activeWeek + 1]?.days?.[0] || null;
+        nextSessionDay = (nextWeekFirst && !nextWeekFirst.completed && !nextWeekFirst.skipped) ? nextWeekFirst : null;
+      }
+
+      // Такой же день на следующей неделе (для плановой прогрессии)
+      let nextWeekSameDay = plan.weeks[state.activeWeek + 1]?.days?.[state.activeDay] || null;
+      if (nextWeekSameDay === nextSessionDay || nextWeekSameDay?.completed || nextWeekSameDay?.skipped) {
+        nextWeekSameDay = null;
+      }
+
       const skippedInWeek = currentWeek.days.filter(d => d.skipped).map(d => `${d.dayName} (${d.focus})`);
+      const recoverySnapshot = typeof getRecoverySummaryForAI === 'function' ? getRecoverySummaryForAI() : null;
 
       const summary = detailedExercises.map(ex => ({
         name: ex.name,
@@ -1512,12 +1524,27 @@ async function completeWorkoutAndProgress(useAI) {
         replaceRequested: ex.disliked
       }));
 
+      const nextSessionCurrentEx = nextSessionDay
+        ? nextSessionDay.exercises.map(ex => ({
+            name: ex.name,
+            muscle: ex.muscle,
+            type: detectExerciseType(ex.name, ex.type),
+            weight: ex.sets[0]?.weight ?? 0,
+            reps: ex.sets[0]?.reps || 10,
+            setsCount: ex.sets.length
+          }))
+        : null;
+
       const parsed = await callAI([
         {
           role: 'system',
-          content: `Ты тренер по силовой прогрессии. Проанализируй завершённую тренировку по КАЖДОМУ подходу (setsRpe: easy=легко, good=нормально, hard=тяжело) и учти пропущенные дни текущей недели. Если replaceRequested=true — замени упражнение на подходящий аналог под цели ученика.
+          content: `Ты тренер по силовой прогрессии и восстановлению.
+Проанализируй завершённую тренировку по каждому подходу (setsRpe: easy=легко, good=норм, hard=тяжело), заметку ученика и текущую карту восстановления мышц.
+1. Если передана ближайшая следующая тренировка (nextSessionPlan) — скорректируй её в "nextSessionExercises" (подними веса/повторы, если сегодня всё было легко, или бережно разгрузи уставшие мышцы, если восстановление низкое; замени упражнения из replaceRequested).
+2. В "nextWeekExercises" дай обновлённый вариант сегодняшнего дня на следующую неделю с прогрессией.
 Отвечай ТОЛЬКО валидным JSON:
 {
+  "nextSessionExercises": [{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}],
   "nextWeekExercises": [{"name":"Название на русском","enName":"Exact English Exercise Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}],
   "nextDayTip": "короткий вывод и совет на следующую тренировку"
 }
@@ -1525,51 +1552,42 @@ async function completeWorkoutAndProgress(useAI) {
         },
         {
           role: 'user',
-          content: `Цели: ${getGoalNamesText()}. Общая оценка: ${selectedSessionRpe}. Пропущенные дни в этой неделе: ${skippedInWeek.join(', ') || 'нет'}. Заметка: "${userNote || 'нет'}". Детали по подходам: ${JSON.stringify(summary)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
+          content: `Цели: ${getGoalNamesText()}. Общая оценка сегодня: ${selectedSessionRpe}. Пропущенные дни в неделе: ${skippedInWeek.join(', ') || 'нет'}. Заметка: "${userNote || 'нет'}". Детали сегодняшних подходов: ${JSON.stringify(summary)}. Восстановление мышц сейчас: ${JSON.stringify(recoverySnapshot)}. Ближайшая следующая тренировка (${nextSessionDay ? `${nextSessionDay.dayName} · ${nextSessionDay.focus}` : 'нет'}): ${JSON.stringify(nextSessionCurrentEx)}. Оборудование: ${state.profile.equipment.join(', ')}. Травмы: ${state.profile.injuries || 'нет'}.`
         }
-      ], 0.4);
+      ], 0.35);
 
-      if (nextWeekDay && Array.isArray(parsed?.nextWeekExercises) && parsed.nextWeekExercises.length > 0) {
-        nextWeekDay.exercises = parsed.nextWeekExercises.map((adj, idx) => {
-          const exType = detectExerciseType(adj.name, adj.type);
-          const newW = exType === 'weighted' ? Math.max(Number(adj.weight) || 0, 0) : 0;
-          const newR = Number(adj.reps) || (exType === 'cardio' ? 15 : 10);
-          const newSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(adj.setsCount) || 3, 2), 6);
-          const prev = summary[idx];
+      const mapAiExercises = (list, prefixLabel, idPrefix) => list.map((adj, idx) => {
+        const exType = detectExerciseType(adj.name, adj.type);
+        const newW = exType === 'weighted' ? Math.max(Number(adj.weight) || 0, 0) : 0;
+        const newR = Number(adj.reps) || (exType === 'cardio' ? 15 : 10);
+        const newSets = exType === 'cardio' ? 1 : Math.min(Math.max(Number(adj.setsCount) || 3, 2), 6);
 
-          const label = exType === 'cardio'
-            ? `Адаптация ИИ: ${newR} мин`
-            : (exType === 'bodyweight' || newW === 0
-              ? `Адаптация ИИ: свой вес × ${newR}`
-              : `Прошлый раз: ${prev?.setsRpe?.[0]?.weight ?? newW} кг → Цель: ${newW} кг × ${newR}`);
+        const label = exType === 'cardio'
+          ? `${prefixLabel}: ${newR} мин`
+          : (exType === 'bodyweight' || newW === 0
+            ? `${prefixLabel}: свой вес × ${newR}`
+            : `${prefixLabel}: ${newW} кг × ${newR}`);
 
-          return {
-            id: `prog_${Date.now()}_${idx}`,
-            name: String(adj.name || 'Упражнение'),
-            enName: String(adj.enName || ''),
-            type: exType,
-            muscle: sanitizeMuscleLabel(adj.muscle || 'Мышцы'),
-            lastResult: label,
-            sets: Array.from({ length: newSets }, () => ({ weight: newW, reps: newR, done: false, rpe: 'good' }))
-          };
-        });
+        return {
+          id: `${idPrefix}_${Date.now()}_${idx}`,
+          name: String(adj.name || 'Упражнение'),
+          enName: String(adj.enName || ''),
+          type: exType,
+          muscle: sanitizeMuscleLabel(adj.muscle || 'Мышцы'),
+          lastResult: label,
+          sets: Array.from({ length: newSets }, () => ({ weight: newW, reps: newR, done: false, rpe: 'good' }))
+        };
+      });
+
+      if (nextSessionDay && Array.isArray(parsed?.nextSessionExercises) && parsed.nextSessionExercises.length > 0) {
+        nextSessionDay.exercises = mapAiExercises(parsed.nextSessionExercises, 'Адаптация ИИ', 'next');
       }
 
-      if (nextSameWeekDay && dislikedList.length > 0) {
-        nextSameWeekDay.exercises.forEach(ex => {
-          if (dislikedList.includes(ex.name)) {
-            const replacement = parsed?.nextWeekExercises?.find(r => !dislikedList.includes(r.name));
-            if (replacement) {
-              ex.name = String(replacement.name);
-              ex.enName = String(replacement.enName || '');
-              ex.type = detectExerciseType(replacement.name, replacement.type);
-              ex.lastResult = 'Заменено по итогам прошлой тренировки';
-            }
-          }
-        });
+      if (nextWeekSameDay && Array.isArray(parsed?.nextWeekExercises) && parsed.nextWeekExercises.length > 0) {
+        nextWeekSameDay.exercises = mapAiExercises(parsed.nextWeekExercises, 'Прогрессия ИИ', 'prog');
       }
 
-      setStatus(parsed?.nextDayTip ? `ИИ: ${parsed.nextDayTip}` : 'Следующие тренировки адаптированы под твои подходы!');
+      setStatus(parsed?.nextDayTip ? `ИИ: ${parsed.nextDayTip}` : 'Ближайшая тренировка и следующая неделя адаптированы!');
     } catch (err) {
       setStatus(`Сохранено в журнал (автопересчёт: ${err.message})`, true);
     } finally {
