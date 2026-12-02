@@ -1,6 +1,11 @@
 // Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, сканер блюд по фото и тексту
 
-let selectedNutritionDate = getTodayIsoDate();
+function getNutrTodayIso() {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+let selectedNutritionDate = getNutrTodayIso();
 let pendingFoodDraft = null;
 let selectedMealType = 'lunch';
 
@@ -94,7 +99,7 @@ function addWaterMl(ml) {
 function renderNutritionTab() {
   const targets = calculateDailyMacroTargets();
   const entries = getDayNutritionEntries(selectedNutritionDate);
-  const todayIso = getTodayIsoDate();
+  const todayIso = getNutrTodayIso();
 
   const dateLabelEl = document.getElementById('nutr-date-label');
   if (dateLabelEl) {
