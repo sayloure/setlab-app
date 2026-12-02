@@ -1,26 +1,24 @@
-// Модуль питания SETLAB: расчёт нормы КБЖУ, сканер блюд по фото/тексту и дневник приёмов пищи
+// Модуль питания SETLAB: расчёт КБЖУ, 4 приёма пищи, сканер блюд по фото и тексту
 
 let selectedNutritionDate = getTodayIsoDate();
 let pendingFoodDraft = null;
 let selectedMealType = 'lunch';
 
-const MEAL_TYPE_LABELS = {
-  breakfast: '🌅 Завтрак',
-  lunch: '🍲 Обед',
-  dinner: '🥗 Ужин',
-  snack: '🍏 Перекус'
-};
+const MEAL_SECTIONS = [
+  { id: 'breakfast', title: 'Завтрак', icon: '🌅' },
+  { id: 'lunch', title: 'Обед', icon: '🍲' },
+  { id: 'dinner', title: 'Ужин', icon: '🌙' },
+  { id: 'snack', title: 'Перекус', icon: '☕' }
+];
 
-// Расчёт суточной нормы КБЖУ по формуле Миффлина — Сан-Жеора + актуальный вес + цель
 function calculateDailyMacroTargets() {
-  if (state.customMacros && state.customMacros.calories > 0) {
+  if (state.customMacros && Number(state.customMacros.calories) > 0) {
     return {
       calories: Number(state.customMacros.calories),
       protein: Number(state.customMacros.protein),
       fat: Number(state.customMacros.fat),
       carbs: Number(state.customMacros.carbs),
-      waterMl: Math.round((Number(state.profile.weight) || 80) * 32),
-      isCustom: true
+      waterMl: Math.round((Number(state.profile.weight) || 80) * 32)
     };
   }
 
@@ -30,20 +28,12 @@ function calculateDailyMacroTargets() {
   const age = Number(p.age) || 26;
   const isMale = p.gender !== 'female';
 
-  // Базовый обмен (BMR)
   const bmr = isMale
     ? (10 * weight + 6.25 * height - 5 * age + 5)
     : (10 * weight + 6.25 * height - 5 * age - 161);
 
-  // Коэффициент бытовой активности + тренировок
-  const activityMultMap = {
-    '3k': 1.32,
-    '6k': 1.45,
-    '10k': 1.58,
-    '15k': 1.72
-  };
-  const mult = activityMultMap[p.activity] || 1.45;
-  const tdee = bmr * mult;
+  const activityMultMap = { '3k': 1.32, '6k': 1.45, '10k': 1.58, '15k': 1.72 };
+  const tdee = bmr * (activityMultMap[p.activity] || 1.45);
 
   const mainGoal = p.goals?.[0] || 'build_muscle';
   let targetCalories = tdee;
@@ -51,11 +41,11 @@ function calculateDailyMacroTargets() {
   let fatPerKg = 0.95;
 
   if (mainGoal === 'lose_fat') {
-    targetCalories = Math.max(tdee * 0.82, bmr * 1.1); // Мягкий дефицит ~18%
-    proteinPerKg = 1.95; // Повышенный белок для защиты мышц на сушке
+    targetCalories = Math.max(tdee * 0.82, bmr * 1.1);
+    proteinPerKg = 1.95;
     fatPerKg = 0.85;
   } else if (mainGoal === 'build_muscle' || mainGoal === 'get_stronger') {
-    targetCalories = tdee * 1.12; // Умеренный профицит +12%
+    targetCalories = tdee * 1.12;
     proteinPerKg = 1.8;
     fatPerKg = 1.0;
   }
@@ -66,17 +56,252 @@ function calculateDailyMacroTargets() {
   const carbs = Math.max(Math.round((calories - protein * 4 - fat * 9) / 4), 50);
   const waterMl = Math.round(weight * 32);
 
-  return {
-    calories,
-    protein,
-    fat,
-    carbs,
-    waterMl,
-    isCustom: false
-  };
+  return { calories, protein, fat, carbs, waterMl };
 }
 
-// Сжатие фото с камеры/галереи до 800px JPEG перед отправкой в Vision API
+function getDayNutritionEntries(dateIso) {
+  if (!state.nutritionLog || typeof state.nutritionLog !== 'object') state.nutritionLog = {};
+  if (!Array.isArray(state.nutritionLog[dateIso])) state.nutritionLog[dateIso] = [];
+  return state.nutritionLog[dateIso];
+}
+
+function getTodayWorkoutBurnedKcal(dateIso) {
+  const ruDate = formatShortRuDate(dateIso);
+  let burned = 0;
+  (state.workoutHistory || []).forEach(h => {
+    if (h.date && h.date.startsWith(ruDate)) burned += Number(h.calories) || 0;
+  });
+  return burned;
+}
+
+function shiftNutritionDate(deltaDays) {
+  const parts = selectedNutritionDate.split('-').map(Number);
+  const dt = new Date(parts[0], parts[1] - 1, parts[2] + deltaDays);
+  selectedNutritionDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  renderNutritionTab();
+  haptic('light');
+}
+
+function addWaterMl(ml) {
+  if (!state.waterLog || typeof state.waterLog !== 'object') state.waterLog = {};
+  const cur = Number(state.waterLog[selectedNutritionDate]) || 0;
+  state.waterLog[selectedNutritionDate] = Math.max(cur + ml, 0);
+  saveState();
+  renderNutritionTab();
+  haptic('light');
+}
+
+function renderNutritionTab() {
+  const targets = calculateDailyMacroTargets();
+  const entries = getDayNutritionEntries(selectedNutritionDate);
+  const todayIso = getTodayIsoDate();
+
+  const dateLabelEl = document.getElementById('nutr-date-label');
+  if (dateLabelEl) {
+    dateLabelEl.textContent = selectedNutritionDate === todayIso
+      ? `Сегодня (${formatShortRuDate(selectedNutritionDate)})`
+      : formatShortRuDate(selectedNutritionDate);
+  }
+
+  const totals = entries.reduce(
+    (acc, item) => ({
+      calories: acc.calories + (Number(item.calories) || 0),
+      protein: acc.protein + (Number(item.protein) || 0),
+      fat: acc.fat + (Number(item.fat) || 0),
+      carbs: acc.carbs + (Number(item.carbs) || 0)
+    }),
+    { calories: 0, protein: 0, fat: 0, carbs: 0 }
+  );
+
+  const burnedKcal = getTodayWorkoutBurnedKcal(selectedNutritionDate);
+  const effectiveGoalKcal = targets.calories + burnedKcal;
+  const remainingKcal = effectiveGoalKcal - Math.round(totals.calories);
+  const calPct = Math.min(Math.round((totals.calories / Math.max(effectiveGoalKcal, 1)) * 100), 100);
+
+  // Карточка 1: Калории за день
+  const calCard = document.getElementById('nutr-calories-card');
+  if (calCard) {
+    calCard.innerHTML = `
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold text-white">Калории за день</span>
+        <span class="text-xs font-bold ${remainingKcal >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
+          ${remainingKcal >= 0 ? `Осталось ${remainingKcal} ккал` : `Перебор ${Math.abs(remainingKcal)} ккал`}
+        </span>
+      </div>
+
+      <div class="w-full h-2 rounded-full bg-zinc-950 overflow-hidden">
+        <div class="h-full bg-emerald-500 transition-all duration-300" style="width: ${calPct}%"></div>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-center pt-1">
+        <div>
+          <div class="text-lg font-black text-emerald-400">${Math.round(totals.calories)}</div>
+          <div class="text-[10px] text-zinc-500">Съедено</div>
+        </div>
+        <div onclick="openMacroTargetsModal()" class="cursor-pointer">
+          <div class="text-lg font-black text-white">${effectiveGoalKcal}</div>
+          <div class="text-[10px] text-zinc-500 underline">Цель ✎</div>
+        </div>
+        <div>
+          <div class="text-lg font-black text-emerald-400">${Math.max(remainingKcal, 0)}</div>
+          <div class="text-[10px] text-zinc-500">Остаток</div>
+        </div>
+      </div>
+      ${burnedKcal > 0 ? `<div class="text-[10px] text-center text-amber-400">🔥 +${burnedKcal} ккал за тренировку добавлено к цели</div>` : ''}
+    `;
+  }
+
+  // Карточка 2: Макронутриенты (Белки, Углеводы, Жиры + Вода)
+  const protPct = Math.min(Math.round((totals.protein / Math.max(targets.protein, 1)) * 100), 100);
+  const carbPct = Math.min(Math.round((totals.carbs / Math.max(targets.carbs, 1)) * 100), 100);
+  const fatPct = Math.min(Math.round((totals.fat / Math.max(targets.fat, 1)) * 100), 100);
+
+  const macrosCard = document.getElementById('nutr-macros-card');
+  if (macrosCard) {
+    macrosCard.innerHTML = `
+      <div class="text-xs font-bold text-white">Макронутриенты</div>
+
+      <div class="space-y-2.5 text-xs">
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-zinc-300">Белки</span>
+            <span class="text-zinc-400 font-semibold">${Math.round(totals.protein)} / ${targets.protein} г</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-950 overflow-hidden">
+            <div class="h-full bg-sky-400 transition-all" style="width: ${protPct}%"></div>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-zinc-300">Углеводы</span>
+            <span class="text-zinc-400 font-semibold">${Math.round(totals.carbs)} / ${targets.carbs} г</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-950 overflow-hidden">
+            <div class="h-full bg-emerald-400 transition-all" style="width: ${carbPct}%"></div>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <div class="flex justify-between text-[11px]">
+            <span class="text-zinc-300">Жиры</span>
+            <span class="text-zinc-400 font-semibold">${Math.round(totals.fat)} / ${targets.fat} г</span>
+          </div>
+          <div class="w-full h-1.5 rounded-full bg-zinc-950 overflow-hidden">
+            <div class="h-full bg-amber-400 transition-all" style="width: ${fatPct}%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+        <div class="text-[11px] text-zinc-300">
+          💧 Вода: <span class="font-bold text-sky-400">${((Number(state.waterLog?.[selectedNutritionDate]) || 0) / 1000).toFixed(2)}</span> / ${(targets.waterMl / 1000).toFixed(1)} л
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="addWaterMl(250)" class="text-[10px] px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold">+250 мл</button>
+          <button onclick="addWaterMl(500)" class="text-[10px] px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold">+500 мл</button>
+        </div>
+      </div>
+    `;
+  }
+
+  // Карточки 4 приёмов пищи (Завтрак / Обед / Ужин / Перекус)
+  const mealsBox = document.getElementById('nutr-meals-sections');
+  if (mealsBox) {
+    mealsBox.innerHTML = MEAL_SECTIONS.map(sec => {
+      const mealItems = entries
+        .map((item, globalIdx) => ({ ...item, globalIdx }))
+        .filter(item => item.mealType === sec.id);
+
+      const mealKcal = mealItems.reduce((sum, i) => sum + (Number(i.calories) || 0), 0);
+
+      const itemsHtml = mealItems.length === 0
+        ? `<div class="text-[11px] text-zinc-500 text-center py-2">Пока пусто — нажми + чтобы добавить</div>`
+        : mealItems.map(item => `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-zinc-950 border border-zinc-800/80">
+              <div class="flex items-center gap-2.5 min-w-0">
+                ${item.photoThumb
+                  ? `<img src="${item.photoThumb}" alt="" class="w-10 h-10 rounded-lg object-cover bg-zinc-900 shrink-0" />`
+                  : `<div class="w-10 h-10 rounded-lg bg-zinc-900 flex items-center justify-center text-sm shrink-0">${sec.icon}</div>`}
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-white truncate">${item.dishName}</div>
+                  <div class="text-[10px] text-zinc-400">
+                    ${item.calories} ккал · Б ${item.protein}г · У ${item.carbs}г · Ж ${item.fat}г
+                  </div>
+                </div>
+              </div>
+              <button onclick="deleteFoodEntry(${item.globalIdx})" class="shrink-0 w-7 h-7 rounded-lg bg-zinc-900 text-zinc-500 hover:text-rose-400 text-xs flex items-center justify-center">✕</button>
+            </div>
+          `).join('');
+
+      return `
+        <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+              <span class="text-base">${sec.icon}</span>
+              <span class="text-xs font-bold text-white">${sec.title}</span>
+              ${mealKcal > 0 ? `<span class="text-[11px] text-emerald-400 font-semibold">${mealKcal} ккал</span>` : ''}
+            </div>
+            <button onclick="openFoodScannerModal('${sec.id}')"
+              class="w-7 h-7 rounded-lg bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-zinc-950 font-black text-base flex items-center justify-center transition">
+              +
+            </button>
+          </div>
+          <div class="space-y-1.5">${itemsHtml}</div>
+        </div>
+      `;
+    }).join('');
+  }
+}
+
+function deleteFoodEntry(globalIdx) {
+  const entries = getDayNutritionEntries(selectedNutritionDate);
+  entries.splice(globalIdx, 1);
+  saveState();
+  renderNutritionTab();
+  haptic('light');
+}
+
+// ================= МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (АВТО-ИИ, КАМЕРА, ГАЛЕРЕЯ) =================
+function openFoodScannerModal(mealType = 'lunch') {
+  pendingFoodDraft = null;
+  selectedMealType = mealType || 'lunch';
+
+  document.getElementById('food-camera-input').value = '';
+  document.getElementById('food-gallery-input').value = '';
+  document.getElementById('food-res-name').value = '';
+  document.getElementById('food-res-weight').value = '';
+  document.getElementById('food-res-cal').value = '';
+  document.getElementById('food-res-prot').value = '';
+  document.getElementById('food-res-carb').value = '';
+  document.getElementById('food-res-fat').value = '';
+  document.getElementById('food-preview-img-wrap').classList.add('hidden');
+  document.getElementById('food-res-tip').classList.add('hidden');
+  document.getElementById('food-scan-status').textContent = '';
+
+  renderMealTypeChips();
+  document.getElementById('food-scanner-modal').classList.remove('hidden');
+  haptic('light');
+}
+
+function closeFoodScannerModal() {
+  document.getElementById('food-scanner-modal').classList.add('hidden');
+}
+
+function renderMealTypeChips() {
+  const box = document.getElementById('food-meal-type-chips');
+  if (!box) return;
+  box.innerHTML = MEAL_SECTIONS.map(sec => {
+    const active = sec.id === selectedMealType;
+    return `
+      <button type="button" onclick="selectedMealType='${sec.id}'; renderMealTypeChips()"
+        class="py-2 px-1.5 rounded-xl border text-[11px] font-bold transition ${active ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
+        ${sec.title}
+      </button>
+    `;
+  }).join('');
+}
+
 function compressImageFileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -110,250 +335,24 @@ function compressImageFileToBase64(file) {
   });
 }
 
-function getDayNutritionEntries(dateIso) {
-  if (!Array.isArray(state.nutritionLog[dateIso])) {
-    state.nutritionLog[dateIso] = [];
-  }
-  return state.nutritionLog[dateIso];
-}
-
-function getTodayWorkoutBurnedKcal(dateIso) {
-  const ruDate = formatShortRuDate(dateIso);
-  let burned = 0;
-  (state.workoutHistory || []).forEach(h => {
-    if (h.date && h.date.startsWith(ruDate)) {
-      burned += Number(h.calories) || 0;
-    }
-  });
-  return burned;
-}
-
-function shiftNutritionDate(deltaDays) {
-  const parts = selectedNutritionDate.split('-').map(Number);
-  const dt = new Date(parts[0], parts[1] - 1, parts[2] + deltaDays);
-  selectedNutritionDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-  renderNutritionTab();
-  haptic('light');
-}
-
-function addWaterMl(ml) {
-  const cur = Number(state.waterLog[selectedNutritionDate]) || 0;
-  state.waterLog[selectedNutritionDate] = Math.max(cur + ml, 0);
-  saveState();
-  renderNutritionTab();
-  haptic('light');
-}
-
-function renderNutritionTab() {
-  const targets = calculateDailyMacroTargets();
-  const entries = getDayNutritionEntries(selectedNutritionDate);
-  const todayIso = getTodayIsoDate();
-
-  const dateLabel = selectedNutritionDate === todayIso
-    ? `Сегодня (${formatShortRuDate(selectedNutritionDate)})`
-    : formatShortRuDate(selectedNutritionDate);
-  document.getElementById('nutr-date-label').textContent = dateLabel;
-
-  const totals = entries.reduce(
-    (acc, item) => ({
-      calories: acc.calories + (Number(item.calories) || 0),
-      protein: acc.protein + (Number(item.protein) || 0),
-      fat: acc.fat + (Number(item.fat) || 0),
-      carbs: acc.carbs + (Number(item.carbs) || 0)
-    }),
-    { calories: 0, protein: 0, fat: 0, carbs: 0 }
-  );
-
-  const burnedKcal = getTodayWorkoutBurnedKcal(selectedNutritionDate);
-  const effectiveGoalKcal = targets.calories + burnedKcal;
-  const remainingKcal = effectiveGoalKcal - Math.round(totals.calories);
-
-  const calPct = Math.min(Math.round((totals.calories / Math.max(effectiveGoalKcal, 1)) * 100), 100);
-  const protPct = Math.min(Math.round((totals.protein / Math.max(targets.protein, 1)) * 100), 100);
-  const fatPct = Math.min(Math.round((totals.fat / Math.max(targets.fat, 1)) * 100), 100);
-  const carbPct = Math.min(Math.round((totals.carbs / Math.max(targets.carbs, 1)) * 100), 100);
-
-  document.getElementById('nutr-summary-card').innerHTML = `
-    <div class="flex items-start justify-between gap-2">
-      <div>
-        <div class="text-[11px] text-zinc-400">Съедено / Цель на день</div>
-        <div class="flex items-baseline gap-1.5 mt-0.5">
-          <span class="text-2xl font-black text-white">${Math.round(totals.calories)}</span>
-          <span class="text-xs text-zinc-400">/ ${effectiveGoalKcal} ккал</span>
-        </div>
-        ${burnedKcal > 0 ? `<div class="text-[10px] text-amber-400 mt-0.5">🔥 +${burnedKcal} ккал за тренировку учтено</div>` : ''}
-      </div>
-      <div class="text-right">
-        <div class="text-[10px] text-zinc-500">${remainingKcal >= 0 ? 'Осталось' : 'Перебор'}</div>
-        <div class="text-sm font-black ${remainingKcal >= 0 ? 'text-emerald-400' : 'text-rose-400'}">
-          ${Math.abs(remainingKcal)} ккал
-        </div>
-        <button onclick="openMacroTargetsModal()" class="text-[10px] text-zinc-400 underline mt-0.5">
-          Настроить норму
-        </button>
-      </div>
-    </div>
-
-    <!-- Общая шкала калорий -->
-    <div class="w-full h-2 rounded-full bg-zinc-950 overflow-hidden">
-      <div class="h-full bg-emerald-500 transition-all duration-300" style="width: ${calPct}%"></div>
-    </div>
-
-    <!-- БЖУ -->
-    <div class="grid grid-cols-3 gap-2 pt-1">
-      <div class="bg-zinc-950 border border-zinc-800/90 rounded-xl p-2.5 space-y-1">
-        <div class="flex justify-between text-[10px]">
-          <span class="text-zinc-400">Белки</span>
-          <span class="font-bold text-sky-400">${Math.round(totals.protein)}/${targets.protein}г</span>
-        </div>
-        <div class="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-          <div class="h-full bg-sky-400" style="width: ${protPct}%"></div>
-        </div>
-      </div>
-
-      <div class="bg-zinc-950 border border-zinc-800/90 rounded-xl p-2.5 space-y-1">
-        <div class="flex justify-between text-[10px]">
-          <span class="text-zinc-400">Жиры</span>
-          <span class="font-bold text-amber-400">${Math.round(totals.fat)}/${targets.fat}г</span>
-        </div>
-        <div class="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-          <div class="h-full bg-amber-400" style="width: ${fatPct}%"></div>
-        </div>
-      </div>
-
-      <div class="bg-zinc-950 border border-zinc-800/90 rounded-xl p-2.5 space-y-1">
-        <div class="flex justify-between text-[10px]">
-          <span class="text-zinc-400">Углеводы</span>
-          <span class="font-bold text-emerald-400">${Math.round(totals.carbs)}/${targets.carbs}г</span>
-        </div>
-        <div class="w-full h-1.5 rounded-full bg-zinc-900 overflow-hidden">
-          <div class="h-full bg-emerald-400" style="width: ${carbPct}%"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Водный баланс -->
-    <div class="pt-1 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-      <div class="text-xs text-zinc-300">
-        💧 Вода: <span class="font-bold text-sky-400">${((Number(state.waterLog[selectedNutritionDate]) || 0) / 1000).toFixed(2)}</span> / ${(targets.waterMl / 1000).toFixed(1)} л
-      </div>
-      <div class="flex items-center gap-1.5">
-        <button onclick="addWaterMl(250)" class="text-[11px] px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-semibold">+250 мл</button>
-        <button onclick="addWaterMl(500)" class="text-[11px] px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 font-semibold">+500 мл</button>
-      </div>
-    </div>
-  `;
-
-  // Список съеденного за выбранный день
-  const listBox = document.getElementById('nutr-meals-list');
-  if (entries.length === 0) {
-    listBox.innerHTML = `
-      <div class="bg-[#13161c] border border-zinc-800 rounded-2xl p-5 text-center space-y-1.5">
-        <div class="text-xs font-bold text-zinc-300">Записей за этот день пока нет</div>
-        <div class="text-[11px] text-zinc-500">Сфоткай тарелку или напиши, что съел — ИИ сам посчитает калории и БЖУ.</div>
-      </div>
-    `;
-    return;
-  }
-
-  listBox.innerHTML = entries.map((item, idx) => `
-    <div class="bg-[#13161c] border border-zinc-800/90 rounded-2xl p-3 flex items-center justify-between gap-2.5 animate-msg">
-      <div class="flex items-center gap-2.5 min-w-0">
-        ${item.photoThumb
-          ? `<img src="${item.photoThumb}" alt="" class="w-12 h-12 rounded-xl object-cover bg-zinc-900 shrink-0 border border-zinc-700/60" />`
-          : `<div class="w-12 h-12 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-center text-lg shrink-0">🍽</div>`}
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="text-[10px] text-emerald-400 font-semibold">${MEAL_TYPE_LABELS[item.mealType] || 'Приём пищи'}</span>
-            ${item.weightGrams ? `<span class="text-[10px] text-zinc-500">· ${item.weightGrams} г</span>` : ''}
-          </div>
-          <div class="text-xs font-bold text-white truncate">${item.dishName}</div>
-          <div class="text-[10px] text-zinc-400 mt-0.5">
-            ${item.calories} ккал · Б ${item.protein}г · Ж ${item.fat}г · У ${item.carbs}г
-          </div>
-        </div>
-      </div>
-      <button onclick="deleteFoodEntry(${idx})" class="shrink-0 w-7 h-7 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-500 hover:text-rose-400 text-xs flex items-center justify-center">
-        ✕
-      </button>
-    </div>
-  `).join('');
-}
-
-function deleteFoodEntry(idx) {
-  const entries = getDayNutritionEntries(selectedNutritionDate);
-  entries.splice(idx, 1);
-  saveState();
-  renderNutritionTab();
-  haptic('light');
-}
-
-// ================= МОДАЛКА ДОБАВЛЕНИЯ ЕДЫ (ПО ФОТО ИЛИ ТЕКСТУ) =================
-function openFoodScannerModal(autoPickFile = false) {
-  pendingFoodDraft = null;
-  selectedMealType = guessCurrentMealType();
-
-  document.getElementById('food-photo-input').value = '';
-  document.getElementById('food-text-input').value = '';
-  document.getElementById('food-preview-img-wrap').classList.add('hidden');
-  document.getElementById('food-result-editor').classList.add('hidden');
-  document.getElementById('food-scan-status').textContent = '';
-
-  renderMealTypeChips();
-  document.getElementById('food-scanner-modal').classList.remove('hidden');
-  haptic('light');
-
-  if (autoPickFile) {
-    setTimeout(() => document.getElementById('food-photo-input').click(), 120);
-  }
-}
-
-function closeFoodScannerModal() {
-  document.getElementById('food-scanner-modal').classList.add('hidden');
-}
-
-function guessCurrentMealType() {
-  const h = new Date().getHours();
-  if (h >= 5 && h < 12) return 'breakfast';
-  if (h >= 12 && h < 17) return 'lunch';
-  if (h >= 17 && h < 23) return 'dinner';
-  return 'snack';
-}
-
-function renderMealTypeChips() {
-  const box = document.getElementById('food-meal-type-chips');
-  if (!box) return;
-  box.innerHTML = Object.entries(MEAL_TYPE_LABELS).map(([key, label]) => {
-    const active = key === selectedMealType;
-    return `
-      <button type="button" onclick="selectedMealType='${key}'; renderMealTypeChips()"
-        class="py-2 px-2 rounded-xl border text-[11px] font-bold transition ${active ? 'bg-emerald-500/20 border-emerald-500 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-400'}">
-        ${label}
-      </button>
-    `;
-  }).join('');
-}
-
 async function handleFoodPhotoSelected(event) {
   const file = event.target.files?.[0];
   if (!file) return;
 
   const statusEl = document.getElementById('food-scan-status');
-  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
-  statusEl.textContent = 'Сжимаю фото и отправляю на анализ ИИ...';
+  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[14px]';
+  statusEl.textContent = 'Сжимаю фото и отправляю ИИ для оценки КБЖУ...';
 
   try {
     const base64Url = await compressImageFileToBase64(file);
-    const previewWrap = document.getElementById('food-preview-img-wrap');
-    const previewImg = document.getElementById('food-preview-img');
-    previewImg.src = base64Url;
-    previewWrap.classList.remove('hidden');
+    document.getElementById('food-preview-img').src = base64Url;
+    document.getElementById('food-preview-img-wrap').classList.remove('hidden');
 
-    const hint = document.getElementById('food-text-input').value.trim();
+    const hint = document.getElementById('food-res-name').value.trim();
     const res = await analyzeFoodImageAI(base64Url, hint);
 
-    populateFoodResultEditor({
-      dishName: String(res.dishName || 'Блюдо с фото'),
+    fillFoodEditorFields({
+      dishName: String(res.dishName || hint || 'Блюдо с фото'),
       weightGrams: Number(res.weightGrams) || 250,
       calories: Math.round(Number(res.calories) || 350),
       protein: Math.round(Number(res.protein) || 20),
@@ -363,22 +362,27 @@ async function handleFoodPhotoSelected(event) {
       photoThumb: base64Url
     });
 
-    statusEl.textContent = 'Готово! Проверь вес и КБЖУ перед сохранением.';
+    statusEl.textContent = 'Готово! Проверь цифры и нажми «Добавить в дневник».';
     haptic('success');
   } catch (err) {
-    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[16px]';
-    statusEl.textContent = `Ошибка распознавания фото: ${err.message}. Можно описать блюдо текстом ниже.`;
+    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[14px]';
+    statusEl.textContent = `Ошибка фото: ${err.message}. Впиши название и нажми «Авто-ИИ».`;
   }
 }
 
 async function analyzeFoodByText() {
-  const textVal = document.getElementById('food-text-input').value.trim();
-  if (!textVal) return;
+  const textVal = document.getElementById('food-res-name').value.trim();
+  if (!textVal) {
+    const statusEl = document.getElementById('food-scan-status');
+    statusEl.className = 'text-[11px] text-center text-amber-400 min-h-[14px]';
+    statusEl.textContent = 'Сначала впиши название блюда в поле выше.';
+    return;
+  }
 
   const btn = document.getElementById('food-text-analyze-btn');
   const statusEl = document.getElementById('food-scan-status');
   btn.disabled = true;
-  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[16px]';
+  statusEl.className = 'text-[11px] text-center text-emerald-400 min-h-[14px]';
   statusEl.textContent = 'ИИ рассчитывает калории и БЖУ...';
 
   try {
@@ -390,7 +394,7 @@ async function analyzeFoodByText() {
       { role: 'user', content: `Посчитай КБЖУ для: "${textVal}"` }
     ], 0.3);
 
-    populateFoodResultEditor({
+    fillFoodEditorFields({
       dishName: String(parsed.dishName || textVal),
       weightGrams: Number(parsed.weightGrams) || 250,
       calories: Math.round(Number(parsed.calories) || 300),
@@ -401,17 +405,17 @@ async function analyzeFoodByText() {
       photoThumb: pendingFoodDraft?.photoThumb || ''
     });
 
-    statusEl.textContent = 'Расчёт готов!';
+    statusEl.textContent = 'КБЖУ заполнены!';
     haptic('success');
   } catch (err) {
-    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[16px]';
+    statusEl.className = 'text-[11px] text-center text-rose-400 min-h-[14px]';
     statusEl.textContent = err.message;
   } finally {
     btn.disabled = false;
   }
 }
 
-function populateFoodResultEditor(data) {
+function fillFoodEditorFields(data) {
   pendingFoodDraft = data;
   document.getElementById('food-res-name').value = data.dishName;
   document.getElementById('food-res-weight').value = data.weightGrams;
@@ -427,11 +431,8 @@ function populateFoodResultEditor(data) {
   } else {
     tipEl.classList.add('hidden');
   }
-
-  document.getElementById('food-result-editor').classList.remove('hidden');
 }
 
-// Пропорциональный пересчёт КБЖУ при изменении граммовки порции
 function recalculateFoodByWeightChange() {
   if (!pendingFoodDraft || !pendingFoodDraft.weightGrams) return;
   const newGrams = Number(document.getElementById('food-res-weight').value);
@@ -452,6 +453,8 @@ function saveFoodEntryToDiary() {
   const fat = Math.round(Number(document.getElementById('food-res-fat').value) || 0);
   const carbs = Math.round(Number(document.getElementById('food-res-carb').value) || 0);
 
+  if (!calories && !protein && !carbs && !fat) return;
+
   const entries = getDayNutritionEntries(selectedNutritionDate);
   entries.unshift({
     id: `food_${Date.now()}`,
@@ -471,7 +474,6 @@ function saveFoodEntryToDiary() {
   haptic('success');
 }
 
-// ================= МОДАЛКА РУЧНОЙ НАСТРОЙКИ НОРМЫ КБЖУ =================
 function openMacroTargetsModal() {
   const cur = calculateDailyMacroTargets();
   document.getElementById('target-cal-in').value = cur.calories;
