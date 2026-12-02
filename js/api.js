@@ -1,7 +1,7 @@
 // Клиент для обращения к Cloudflare Worker (AnyModel + автоматический резерв OpenRouter)
 const WORKER_URL = 'https://setlab-api.sayloure-1be.workers.dev';
 
-// Модели AnyModel для текстовых задач (планы, чат, разбор недели, КБЖУ по тексту)
+// Модели AnyModel для текстовых задач (сначала быстрая DeepSeek, резерв Qwen)
 const TEXT_MODELS_CHAIN = [
   'ds/deepseek-v4.1-flash',
   'qwen/qwen3.8-max',
@@ -13,7 +13,6 @@ const VISION_MODELS_CHAIN = [
   'ds/deepseek-v4-flash-vision'
 ];
 
-// Резервные модели OpenRouter (сработают автоматически, если AnyModel недоступен)
 const OPENROUTER_TEXT_FALLBACK = 'openrouter/free';
 const OPENROUTER_VISION_FALLBACK = 'nvidia/nemotron-3.5-super-vl:free';
 
@@ -23,8 +22,16 @@ function hasImageInMessages(messages) {
   );
 }
 
-async function requestSingleModel(messages, temperature, model, fallbackModel) {
-  const payload = { messages, temperature, model, fallbackModel };
+async function requestSingleModel(messages, temperature, model, fallbackModel, options = {}) {
+  const payload = {
+    messages,
+    temperature,
+    model,
+    fallbackModel,
+    max_tokens: options.maxTokens || 2500,
+    reasoning_effort: options.reasoningEffort || 'none'
+  };
+
   const response = await fetch(WORKER_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -46,7 +53,7 @@ async function requestSingleModel(messages, temperature, model, fallbackModel) {
   return JSON.parse(jsonMatch[0]);
 }
 
-async function callAI(messages, temperature = 0.4, customModel = null) {
+async function callAI(messages, temperature = 0.4, customModel = null, options = {}) {
   const isVision = hasImageInMessages(messages);
   const baseChain = isVision ? VISION_MODELS_CHAIN : TEXT_MODELS_CHAIN;
   const fallbackModel = isVision ? OPENROUTER_VISION_FALLBACK : OPENROUTER_TEXT_FALLBACK;
@@ -55,7 +62,7 @@ async function callAI(messages, temperature = 0.4, customModel = null) {
   let lastError = null;
   for (const model of modelsToTry) {
     try {
-      return await requestSingleModel(messages, temperature, model, fallbackModel);
+      return await requestSingleModel(messages, temperature, model, fallbackModel, options);
     } catch (err) {
       lastError = err;
     }
@@ -82,5 +89,5 @@ ${userHint ? `Уточнение от пользователя (учти в пе
     }
   ];
 
-  return await callAI(messages, 0.1);
+  return await callAI(messages, 0.1, null, { maxTokens: 600, reasoningEffort: 'none' });
 }
