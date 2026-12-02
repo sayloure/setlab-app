@@ -29,7 +29,7 @@ async function requestSingleModel(messages, temperature, model, fallbackModel, o
     temperature,
     model,
     fallbackModel,
-    max_tokens: options.maxTokens || 6500
+    max_tokens: options.maxTokens || 3000
   };
 
   if (options.reasoningEffort && options.reasoningEffort !== 'none') {
