@@ -2123,23 +2123,50 @@ function setDefaultRest(sec) {
   haptic('light');
 }
 
+function closeAllOpenModals() {
+  const modalIds = [
+    'mealplan-modal',
+    'food-scanner-modal',
+    'food-hint-modal',
+    'macro-targets-modal',
+    'weight-modal',
+    'add-exercise-modal',
+    'exercise-modal',
+    'image-zoom-modal',
+    'cycle-complete-modal',
+    'history-detail-modal',
+    'finish-modal'
+  ];
+  modalIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('hidden');
+  });
+  if (typeof stopLiveCamera === 'function') stopLiveCamera();
+  document.body.style.overflow = '';
+}
+
 function switchTab(tab) {
+  closeAllOpenModals();
+
   document.getElementById('tab-progress').classList.toggle('hidden', tab !== 'progress');
   document.getElementById('tab-workout').classList.toggle('hidden', tab !== 'workout');
   document.getElementById('tab-coach').classList.toggle('hidden', tab !== 'coach');
   document.getElementById('tab-nutrition').classList.toggle('hidden', tab !== 'nutrition');
   document.getElementById('tab-settings').classList.toggle('hidden', tab !== 'settings');
 
-  document.getElementById('nav-progress').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'progress' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-workout').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'workout' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-coach').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'coach' ? 'text-emerald-400' : 'text-zinc-500'}`;
-  document.getElementById('nav-nutrition').className = `flex flex-col items-center justify-center text-[11px] font-semibold ${tab === 'nutrition' ? 'text-emerald-400' : 'text-zinc-500'}`;
+  const navIds = ['progress', 'workout', 'nutrition', 'settings'];
+  navIds.forEach(id => {
+    const el = document.getElementById(`nav-${id}`);
+    if (el) {
+      el.className = `flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition ${tab === id ? 'text-emerald-400' : 'text-zinc-500'}`;
+    }
+  });
 
-  const profBtn = document.getElementById('header-profile-btn');
-  if (profBtn) {
-    profBtn.className = tab === 'settings'
-      ? 'text-[11px] px-2.5 py-1 rounded-full bg-emerald-500 text-zinc-950 font-bold transition'
-      : 'text-[11px] px-2.5 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold transition';
+  const coachCircle = document.getElementById('nav-coach-circle');
+  if (coachCircle) {
+    coachCircle.className = tab === 'coach'
+      ? 'w-[52px] h-[52px] rounded-full bg-emerald-400 text-zinc-950 flex flex-col items-center justify-center shadow-lg shadow-emerald-400/50 border-4 border-[#090a0d] ring-2 ring-emerald-400/60 transition active:scale-95'
+      : 'w-[52px] h-[52px] rounded-full bg-emerald-500 text-zinc-950 flex flex-col items-center justify-center shadow-lg shadow-emerald-500/30 border-4 border-[#090a0d] transition active:scale-95';
   }
 
   if (tab === 'progress' && typeof renderProgressTab === 'function') renderProgressTab();
