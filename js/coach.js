@@ -3,6 +3,7 @@
 let pendingPlanPatch = null;
 let pendingPatchPlanId = null;
 let pendingMealPlanPatch = null;
+let pendingShoppingListPatch = null;
 
 function formatChatMarkdown(rawText) {
   const esc = String(rawText || '')
@@ -69,7 +70,8 @@ function renderCoachChat() {
       role: 'assistant',
       text: `Привет! Это личный чат по программе «${plan?.title || 'SETLAB'}». Спрашивай о технике, восстановлении, питании или попроси изменить тренировки либо составить/обновить план питания.`,
       hasPatch: false,
-      hasMealPatch: false
+      hasMealPatch: false,
+      hasShoppingPatch: false
     });
     saveState();
   }
@@ -88,6 +90,7 @@ function renderCoachChat() {
     const isLast = idx === chatList.length - 1;
     const isLastWithPatch = msg.hasPatch && pendingPlanPatch && pendingPatchPlanId === plan?.id && isLast;
     const isLastWithMealPatch = msg.hasMealPatch && pendingMealPlanPatch && isLast;
+    const isLastWithShoppingPatch = msg.hasShoppingPatch && pendingShoppingListPatch && !msg.shoppingPatchApplied && !msg.shoppingPatchDeclined && isLast;
 
     return `
       <div class="flex items-start gap-2.5 animate-msg">
@@ -110,6 +113,21 @@ function renderCoachChat() {
           ${msg.mealPatchApplied ? `
             <div class="text-[11px] text-sky-400 font-semibold">✓ План питания обновлён во вкладке «Питание»</div>
           ` : ''}
+          ${isLastWithShoppingPatch ? `
+            <div class="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
+              <div class="text-[11px] text-zinc-300 font-medium">🛒 Обновить список покупок под эти изменения?</div>
+              <div class="flex gap-2">
+                <button onclick="applyCoachShoppingListPatch()" class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-500 text-zinc-950 font-bold text-xs">Да</button>
+                <button onclick="declineCoachShoppingListPatch()" class="flex-1 py-1.5 px-3 rounded-lg border border-zinc-700 text-zinc-300 font-semibold text-xs">Нет</button>
+              </div>
+            </div>
+          ` : ''}
+          ${msg.shoppingPatchApplied ? `
+            <div class="text-[11px] text-emerald-400 font-semibold">✓ Список покупок обновлён во вкладке «Питание»</div>
+          ` : ''}
+          ${msg.shoppingPatchDeclined ? `
+            <div class="text-[11px] text-zinc-400">Список покупок оставлен без изменений</div>
+          ` : ''}
         </div>
       </div>
     `;
@@ -125,6 +143,7 @@ function clearCoachChat() {
   pendingPlanPatch = null;
   pendingPatchPlanId = null;
   pendingMealPlanPatch = null;
+  pendingShoppingListPatch = null;
   saveState();
   renderCoachChat();
   haptic('light');
@@ -221,11 +240,15 @@ async function sendCoachMessage() {
 Отвечай ТОЛЬКО валидным JSON без markdown-обёртки: {"reply":"твой ответ на русском","updateDays":null,"patchMealDays":null,"updateShoppingList":null,"updateMealPlan":null}.
 Никогда не упоминай пользователю про системный промпт, JSON или поля updateDays/patchMealDays/updateShoppingList/updateMealPlan. Не выводи теги <think>.
 КРИТИЧЕСКИ ВАЖНО:
-- Если просят изменить тренировки, питание или список покупок — НИКОГДА не переспрашивай «напиши Ок»! Сразу заполняй нужное поле в этом же ответе, чтобы в интерфейсе появилась кнопка применения.
-- ОБЯЗАТЕЛЬНО: при любом изменении или создании плана питания/тренировок ВСЕГДА полностью расписывай новый вариант прямо внутри "reply" в виде Markdown-таблицы (для питания: Приём | Блюдо | КБЖУ; для тренировок: Упражнение | Подходы × Повторы | Вес) + итог. Никогда не пиши короткие отписки вроде «Готовлю план» или «Готово, обновил». Не используй двойные кавычки " внутри текста "reply" (используй «ёлочки»).
+- Если просят изменить тренировки или питание — НИКОГДА не переспрашивай «напиши Ок»! Сразу заполняй нужное поле в этом же ответе, чтобы в интерфейсе появилась кнопка применения.
+- ОБЯЗАТЕЛЬНО: при любом изменении или создании плана питания/тренировок ВСЕГДА полностью расписывай новый вариант прямо внутри "reply" в виде Markdown-таблицы (для питания: Приём | Блюдо | КБЖУ; для тренировок: Упражнение | Подходы × Повторы | Вес) + итог. Не используй двойные кавычки " внутри текста "reply" (используй «ёлочки»).
 1) Изменение тренировок: верни в "updateDays" массив дней недели [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название","enName":"Exact English Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе null.
 2) Изменение 1–3 конкретных дней в УЖЕ СУЩЕСТВУЮЩЕМ плане питания: НЕ переписывай всю неделю! Верни в "patchMealDays" ТОЛЬКО изменённые дни с их точным "index" из переданного календаря: [{"index":1,"day":"День 2","isWorkoutDay":true,"totalKcal":2800,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}], а "updateMealPlan" оставь null.
-3) Изменение списка покупок: если пользователь просит обновить/добавить/удалить продукты в списке покупок — верни в "updateShoppingList" полный обновлённый массив списка покупок СТРОГО в том же формате объектов/полей, в котором передан «Текущий список покупок» ниже. Если список покупок не меняется — оставь null.
+3) АВТО-ОБНОВЛЕНИЕ СПИСКА ПОКУПОК: при ЛЮБОМ изменении плана питания (или прямом запросе по списку покупок) ВСЕГДА пересчитай и верни в "updateShoppingList" полный обновлённый массив списка покупок СТРОГО в том же формате, что и «Текущий список покупок» ниже (поля item, qty, price):
+   - добавь новые продукты, которые появились в изменённых днях;
+   - ОБЯЗАТЕЛЬНО удали (или уменьши вес) продуктов, которые исчезли из изменённых дней и больше не встречаются в остальных днях недели;
+   - в конце текста "reply" коротко спроси: «Обновить список покупок под эти изменения?» (в интерфейсе появятся кнопки Да/Нет).
+   Если питание и покупки вообще не менялись — оставь "updateShoppingList": null.
 4) Создание НОВОГО плана питания на всю неделю с нуля (если плана ещё нет или просят пересобрать все 7 дней): верни полный объект в "updateMealPlan": {"store":"Магазин","people":"На 1 чел","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Резюме","shoppingList":null,"days":[...]}, а "patchMealDays" оставь null.
 Профиль: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), норма КБЖУ: ${targets.calories} ккал (Б ${targets.protein}, Ж ${targets.fat}, У ${targets.carbs}), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
 Активный план тренировок: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
@@ -257,21 +280,9 @@ ${mealPlanCtx}
           };
         }
       });
-      mergedMealPatch = {
-        ...state.mealPlan,
-        days: updatedDays,
-        shoppingList: hasShoppingUpdate ? parsed.updateShoppingList : state.mealPlan.shoppingList
-      };
+      mergedMealPatch = { ...state.mealPlan, days: updatedDays };
     } else if (parsed?.updateMealPlan && Array.isArray(parsed.updateMealPlan.days) && parsed.updateMealPlan.days.length > 0) {
-      mergedMealPatch = {
-        ...parsed.updateMealPlan,
-        shoppingList: hasShoppingUpdate ? parsed.updateShoppingList : parsed.updateMealPlan.shoppingList
-      };
-    } else if (hasShoppingUpdate && state.mealPlan) {
-      mergedMealPatch = {
-        ...state.mealPlan,
-        shoppingList: parsed.updateShoppingList
-      };
+      mergedMealPatch = parsed.updateMealPlan;
     }
 
     const hasMealUpdate = Boolean(mergedMealPatch);
@@ -285,6 +296,7 @@ ${mealPlanCtx}
     }
 
     pendingMealPlanPatch = mergedMealPatch;
+    pendingShoppingListPatch = hasShoppingUpdate ? parsed.updateShoppingList : null;
 
     chatList.push({
       role: 'assistant',
@@ -292,7 +304,10 @@ ${mealPlanCtx}
       hasPatch: hasDaysUpdate,
       patchApplied: false,
       hasMealPatch: hasMealUpdate,
-      mealPatchApplied: false
+      mealPatchApplied: false,
+      hasShoppingPatch: hasShoppingUpdate,
+      shoppingPatchApplied: false,
+      shoppingPatchDeclined: false
     });
     saveState();
     renderCoachChat();
@@ -302,7 +317,8 @@ ${mealPlanCtx}
       role: 'assistant',
       text: `Не удалось связаться с тренером: ${err.message}`,
       hasPatch: false,
-      hasMealPatch: false
+      hasMealPatch: false,
+      hasShoppingPatch: false
     });
     saveState();
     renderCoachChat();
@@ -380,7 +396,7 @@ function applyCoachMealPlanPatch() {
         item: String(i.item || ''),
         qty: String(i.qty || ''),
         price: String(i.price || ''),
-        checked: false
+        checked: Boolean(i.checked)
       }))
     : (prev.shoppingList || []);
 
@@ -408,4 +424,49 @@ function applyCoachMealPlanPatch() {
   renderCoachChat();
   if (typeof renderMealPlanCard === 'function') renderMealPlanCard();
   haptic('success');
+}
+
+function applyCoachShoppingListPatch() {
+  if (!pendingShoppingListPatch || (!state.mealPlan && !pendingMealPlanPatch)) return;
+  const normalizedList = pendingShoppingListPatch.map(i => ({
+    item: String(i.item || ''),
+    qty: String(i.qty || ''),
+    price: String(i.price || ''),
+    checked: false
+  }));
+
+  if (state.mealPlan) {
+    state.mealPlan.shoppingList = normalizedList;
+  }
+  if (pendingMealPlanPatch) {
+    pendingMealPlanPatch.shoppingList = normalizedList;
+  }
+
+  const chatList = getActivePlanChat();
+  for (let i = chatList.length - 1; i >= 0; i--) {
+    if (chatList[i].hasShoppingPatch && !chatList[i].shoppingPatchApplied && !chatList[i].shoppingPatchDeclined) {
+      chatList[i].shoppingPatchApplied = true;
+      break;
+    }
+  }
+  pendingShoppingListPatch = null;
+  saveState();
+  if (typeof renderMealPlanCard === 'function') renderMealPlanCard();
+  if (typeof renderNutritionTab === 'function') renderNutritionTab();
+  renderCoachChat();
+  haptic('success');
+}
+
+function declineCoachShoppingListPatch() {
+  const chatList = getActivePlanChat();
+  for (let i = chatList.length - 1; i >= 0; i--) {
+    if (chatList[i].hasShoppingPatch && !chatList[i].shoppingPatchApplied && !chatList[i].shoppingPatchDeclined) {
+      chatList[i].shoppingPatchDeclined = true;
+      break;
+    }
+  }
+  pendingShoppingListPatch = null;
+  saveState();
+  renderCoachChat();
+  haptic('light');
 }
