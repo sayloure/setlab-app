@@ -3,6 +3,8 @@ const WORKER_URL = 'https://api.setlab.pro';
 
 // Модели AnyModel для текстовых задач
 const TEXT_MODELS_CHAIN = [
+  'am/nemotron-3-ultra-550b-a55b',
+  'qwen/qwen3.8-max',
   'cx/gpt-6-luna',
   'am/free'
 ];
@@ -10,8 +12,7 @@ const TEXT_MODELS_CHAIN = [
 // Модели AnyModel для распознавания фото еды (Vision)
 const VISION_MODELS_CHAIN = [
   'cx/gpt-6-luna',
-  'ds/deepseek-v4-flash-vision',
-  'am/free'
+  'ds/deepseek-v4-flash-vision'
 ];
 
 const OPENROUTER_TEXT_FALLBACK = 'openrouter/free';
@@ -23,13 +24,13 @@ function hasImageInMessages(messages) {
   );
 }
 
-async function requestSingleModel(messages, temperature, model, fallbackModel, options = {}) {
+async function requestSingleModel(messages, temperature, model, options = {}) {
   const payload = {
     messages,
     temperature,
     model,
-    fallbackModel,
-    max_tokens: options.maxTokens || 3000
+    max_tokens: options.maxTokens || 6500,
+    useOpenRouter: Boolean(options.useOpenRouter)
   };
 
   if (options.reasoningEffort && options.reasoningEffort !== 'none') {
@@ -48,13 +49,38 @@ async function requestSingleModel(messages, temperature, model, fallbackModel, o
     throw new Error(errMsg);
   }
 
-  const rawText = data.choices?.[0]?.message?.content || '';
+  let rawText = (data.choices?.[0]?.message?.content || '').trim();
+  rawText = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think>[\s\S]*/gi, '')
+    .trim();
+
+  if (!rawText) {
+    throw new Error('Пустой ответ от модели');
+  }
+
   const cleaned = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
   const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-  if (!jsonMatch) {
-    throw new Error('ИИ вернул некорректный формат ответа');
+
+  if (jsonMatch) {
+    try {
+      const sanitizedJson = jsonMatch[0].replace(/,\s*([}\]])/g, '$1');
+      return JSON.parse(sanitizedJson);
+    } catch (e) {
+      throw new Error('Ошибка разбора JSON от модели');
+    }
   }
-  return JSON.parse(jsonMatch[0]);
+
+  const isCoachChat = Array.isArray(messages) && messages[0]?.content?.includes('"updateDays"');
+  if (isCoachChat) {
+    return {
+      reply: cleaned,
+      updateDays: null,
+      updateMealPlan: null
+    };
+  }
+
+  throw new Error('ИИ вернул некорректный формат ответа');
 }
 
 async function callAI(messages, temperature = 0.4, customModel = null, options = {}) {
@@ -66,12 +92,18 @@ async function callAI(messages, temperature = 0.4, customModel = null, options =
   let lastError = null;
   for (const model of modelsToTry) {
     try {
-      return await requestSingleModel(messages, temperature, model, fallbackModel, options);
+      return await requestSingleModel(messages, temperature, model, options);
     } catch (err) {
       lastError = err;
     }
   }
-  throw lastError || new Error('Все модели временно недоступны');
+
+  // OpenRouter вызывается ОДИН раз, только если вся цепочка AnyModel не ответила
+  try {
+    return await requestSingleModel(messages, temperature, fallbackModel, { ...options, useOpenRouter: true });
+  } catch (err) {
+    throw lastError || err || new Error('Все модели временно недоступны');
+  }
 }
 
 async function analyzeFoodImageAI(base64DataUrl, userHint = '') {
@@ -93,5 +125,5 @@ ${userHint ? `Уточнение от пользователя (учти в пе
     }
   ];
 
-  return await callAI(messages, 0.1, null, { maxTokens: 600, reasoningEffort: 'none' });
+  return await callAI(messages, 0.1, null, { maxTokens: 1200, reasoningEffort: 'none' });
 }

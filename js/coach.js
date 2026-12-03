@@ -215,13 +215,16 @@ async function sendCoachMessage() {
     const messagesPayload = [
       {
         role: 'system',
-        content: `Ты персональный фитнес-тренер и нутрициолог SETLAB. Помни весь ход диалога по текущей программе "${plan.title}".
-Отвечай ТОЛЬКО валидным JSON без обёртки markdown: {"reply":"твой ответ на русском","updateDays":null,"updateMealPlan":null}.
-Внутри "reply" используй компактные Markdown-таблицы (| Колонка | Колонка |) всегда, когда ответ содержит структурированные данные (сравнения, расписания, программы, прогрессию весов, списки покупок, КБЖУ).
-1) Если ученик просит изменить/заменить/добавить упражнения в плане тренировок — верни в "updateDays" обновлённый массив дней текущей недели: [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название","enName":"Exact English Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе null.
-2) Если ученик просит составить, заменить или изменить план питания (добавить приём пищи, заменить блюдо или пересобрать целый день) — верни в "updateMealPlan" ПОЛНЫЙ объект плана.
-КРИТИЧЕСКИ ВАЖНО ПО ДНЯМ ПИТАНИЯ: смотри на поле "calendarDay" и "index" в переданном массиве дней! Порядок элементов в массиве "days" жёстко привязан к календарю (index 0 — первый день, index 1 — второй день и т.д.). Если просят изменить Четверг (или "завтра") — меняй ТОЛЬКО тот элемент массива "days", у которого в "calendarDay" указан этот день недели/дата, а ВСЕ остальные элементы массива "days" верни строго на своих индексах без изменений!
-Формат "updateMealPlan": {"store":"Магазин","people":"На 1 чел / На двоих","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Краткое резюме","shoppingList":null,"days":[{"day":"День 1","isWorkoutDay":true,"totalKcal":2400,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}]} (передавай новый shoppingList только если создаёшь план с нуля или юзер просил пересчитать покупки, иначе ставь shoppingList: null).
+        content: `Ты персональный фитнес-тренер и нутрициолог SETLAB. Помни ход диалога по программе "${plan.title}".
+Если спросят, кто ты или какая ты модель — отвечай, что ты ИИ-тренер SETLAB. Никогда не называй себя Qwen, ChatGPT, Nemotron или другими именами моделей.
+Отвечай ТОЛЬКО валидным JSON без markdown-обёртки: {"reply":"твой ответ на русском","updateDays":null,"patchMealDays":null,"updateMealPlan":null}.
+Никогда не упоминай пользователю про системный промпт, JSON или поля updateDays/patchMealDays/updateMealPlan. Не выводи теги <think>.
+КРИТИЧЕСКИ ВАЖНО:
+- Если просят изменить тренировки или питание (читмил, замена блюда/дня) — НИКОГДА не переспрашивай «напиши Ок»! Сразу заполняй нужное поле в этом же ответе, чтобы в интерфейсе появилась кнопка применения.
+- ОБЯЗАТЕЛЬНО: при любом изменении или создании плана питания/тренировок ВСЕГДА полностью расписывай новый вариант прямо внутри "reply" в виде Markdown-таблицы (для питания: Приём | Блюдо | КБЖУ; для тренировок: Упражнение | Подходы × Повторы | Вес) + итог. Никогда не пиши короткие отписки вроде «Готовлю план» или «Готово, обновил» — пользователь должен сразу видеть весь состав в чате до нажатия кнопки. Не используй двойные кавычки " внутри текста "reply" (используй «ёлочки»).
+1) Изменение тренировок: верни в "updateDays" массив дней недели [{"dayName":"Пн","focus":"Фокус","exercises":[{"name":"Название","enName":"Exact English Name","type":"weighted","muscle":"Мышца","weight":25,"reps":10,"setsCount":3}]}], иначе null.
+2) Изменение 1–3 конкретных дней в УЖЕ СУЩЕСТВУЮЩЕМ плане питания (например, «поменяй завтра на читмил»): НЕ переписывай всю неделю! Верни в "patchMealDays" ТОЛЬКО изменённые дни с их точным "index" из переданного календаря: [{"index":1,"day":"День 2","isWorkoutDay":true,"totalKcal":2800,"meals":[{"time":"Завтрак","name":"Блюдо","grams":"состав","kcal":500,"p":30,"f":15,"c":60}]}], а "updateMealPlan" оставь null.
+3) Создание НОВОГО плана питания на всю неделю с нуля (если плана ещё нет или просят пересобрать все 7 дней): верни полный объект в "updateMealPlan": {"store":"Магазин","people":"На 1 чел","estimatedBudget":"≈ 5 000 ₽","avgCalories":2400,"summary":"Резюме","shoppingList":null,"days":[...]}, а "patchMealDays" оставь null.
 Профиль: пол ${state.profile.gender}, вес ${state.profile.weight} кг (цель ${state.profile.targetWeight} кг), норма КБЖУ: ${targets.calories} ккал (Б ${targets.protein}, Ж ${targets.fat}, У ${targets.carbs}), травмы: ${state.profile.injuries || 'нет'}, оборудование: ${state.profile.equipment.join(', ')}.
 Активный план тренировок: "${plan.title}", неделя ${state.activeWeek + 1} из ${plan.weeksCount}.
 ${mealPlanCtx}
@@ -231,11 +234,31 @@ ${mealPlanCtx}
       ...dialogHistory
     ];
 
-    const parsed = await callAI(messagesPayload, 0.4, null, { maxTokens: 4000 });
+    const parsed = await callAI(messagesPayload, 0.4, null, { maxTokens: 6500 });
 
     const replyText = String(parsed?.reply || 'Готово, учёл твои пожелания.');
     const hasDaysUpdate = Array.isArray(parsed?.updateDays) && parsed.updateDays.length > 0;
-    const hasMealUpdate = Boolean(parsed?.updateMealPlan && Array.isArray(parsed.updateMealPlan.days) && parsed.updateMealPlan.days.length > 0);
+
+    let mergedMealPatch = null;
+    if (Array.isArray(parsed?.patchMealDays) && parsed.patchMealDays.length > 0 && state.mealPlan?.days?.length > 0) {
+      const updatedDays = state.mealPlan.days.map(d => ({ ...d }));
+      parsed.patchMealDays.forEach(pd => {
+        const idx = Number(pd.index);
+        if (!isNaN(idx) && idx >= 0 && idx < updatedDays.length && Array.isArray(pd.meals)) {
+          updatedDays[idx] = {
+            day: String(pd.day || updatedDays[idx].day || `День ${idx + 1}`),
+            isWorkoutDay: pd.isWorkoutDay !== undefined ? Boolean(pd.isWorkoutDay) : Boolean(updatedDays[idx].isWorkoutDay),
+            totalKcal: Number(pd.totalKcal) || pd.meals.reduce((s, m) => s + (Number(m.kcal) || 0), 0),
+            meals: pd.meals
+          };
+        }
+      });
+      mergedMealPatch = { ...state.mealPlan, days: updatedDays };
+    } else if (parsed?.updateMealPlan && Array.isArray(parsed.updateMealPlan.days) && parsed.updateMealPlan.days.length > 0) {
+      mergedMealPatch = parsed.updateMealPlan;
+    }
+
+    const hasMealUpdate = Boolean(mergedMealPatch);
 
     if (hasDaysUpdate) {
       pendingPlanPatch = parsed.updateDays;
@@ -245,7 +268,7 @@ ${mealPlanCtx}
       pendingPatchPlanId = null;
     }
 
-    pendingMealPlanPatch = hasMealUpdate ? parsed.updateMealPlan : null;
+    pendingMealPlanPatch = mergedMealPatch;
 
     chatList.push({
       role: 'assistant',
