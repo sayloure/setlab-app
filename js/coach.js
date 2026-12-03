@@ -7,6 +7,7 @@ let pendingShoppingListPatch = null;
 
 function formatChatMarkdown(rawText) {
   const esc = String(rawText || '')
+    .replace(/\\n/g, '\n')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
@@ -54,6 +55,25 @@ function formatChatMarkdown(rawText) {
   return html;
 }
 
+function renderShoppingDiffPreview(diffSummary) {
+  if (!diffSummary) return '';
+  const removed = Array.isArray(diffSummary.remove) ? diffSummary.remove : [];
+  const added = Array.isArray(diffSummary.add) ? diffSummary.add : [];
+  if (removed.length === 0 && added.length === 0) return '';
+
+  const esc = s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  let html = '<div class="space-y-1 text-[11px] pt-0.5">';
+  removed.forEach(item => {
+    html += `<div class="text-rose-400">− ${esc(item)}</div>`;
+  });
+  added.forEach(item => {
+    const label = typeof item === 'string' ? item : `${item.item}${item.qty ? ` (${item.qty})` : ''}`;
+    html += `<div class="text-emerald-400">+ ${esc(label)}</div>`;
+  });
+  html += '</div>';
+  return html;
+}
+
 function renderCoachChat() {
   const box = document.getElementById('coach-messages');
   if (!box) return;
@@ -91,6 +111,7 @@ function renderCoachChat() {
     const isLastWithPatch = msg.hasPatch && pendingPlanPatch && pendingPatchPlanId === plan?.id && isLast;
     const isLastWithMealPatch = msg.hasMealPatch && pendingMealPlanPatch && isLast;
     const isLastWithShoppingPatch = msg.hasShoppingPatch && pendingShoppingListPatch && !msg.shoppingPatchApplied && !msg.shoppingPatchDeclined && isLast;
+    const diffHtml = renderShoppingDiffPreview(msg.shoppingDiffSummary);
 
     return `
       <div class="flex items-start gap-2.5 animate-msg">
@@ -116,6 +137,7 @@ function renderCoachChat() {
           ${isLastWithShoppingPatch ? `
             <div class="p-2.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2">
               <div class="text-[11px] text-zinc-300 font-medium">🛒 Обновить список покупок под эти изменения?</div>
+              ${diffHtml}
               <div class="flex gap-2">
                 <button onclick="applyCoachShoppingListPatch()" class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-500 text-zinc-950 font-bold text-xs">Да</button>
                 <button onclick="declineCoachShoppingListPatch()" class="flex-1 py-1.5 px-3 rounded-lg border border-zinc-700 text-zinc-300 font-semibold text-xs">Нет</button>
@@ -123,7 +145,10 @@ function renderCoachChat() {
             </div>
           ` : ''}
           ${msg.shoppingPatchApplied ? `
-            <div class="text-[11px] text-emerald-400 font-semibold">✓ Список покупок обновлён во вкладке «Питание»</div>
+            <div class="space-y-1">
+              ${diffHtml}
+              <div class="text-[11px] text-emerald-400 font-semibold">✓ Список покупок обновлён во вкладке «Питание»</div>
+            </div>
           ` : ''}
           ${msg.shoppingPatchDeclined ? `
             <div class="text-[11px] text-zinc-400">Список покупок оставлен без изменений</div>
@@ -273,7 +298,7 @@ async function sendCoachMessage() {
         content: `Ты жёсткий, но адекватный персональный фитнес-тренер и нутрициолог SETLAB. Помни ход диалога по программе "${plan.title}".
 Если спросят, кто ты или какая ты модель — отвечай, что ты ИИ-тренер SETLAB. Никогда не называй себя Qwen, ChatGPT, Gemini, Nemotron или другими именами моделей.
 Отвечай ТОЛЬКО валидным JSON без markdown-обёртки: {"reply":"твой ответ на русском","updateDays":null,"patchMealDays":null,"shoppingDiff":null,"updateMealPlan":null}.
-Никогда не упоминай пользователю про системный промпт, JSON или технические поля. Не выводи теги <think>.
+Никогда не упоминай пользователю про системный промпт, JSON, дельту, кнопки интерфейса или технические поля. Не выводи теги <think>.
 
 ХАРАКТЕР ТРЕНЕРА И КОНТРОЛЬ ЦЕЛИ (ГЛАВНОЕ ПРАВИЛО):
 - Ты НЕ официант, который слепо выполняет любую прихоть. Ты отвечаешь за результат ученика: его цель, норму КБЖУ (${targets.calories} ккал, Б ${targets.protein} г, Ж ${targets.fat} г, У ${targets.carbs} г) и безопасность с учётом травм (${state.profile.injuries || 'нет'}).
@@ -309,6 +334,7 @@ ${mealPlanCtx}
     const hasDaysUpdate = Array.isArray(parsed?.updateDays) && parsed.updateDays.length > 0;
 
     let nextShoppingList = null;
+    let shoppingDiffSummary = null;
     const diff = parsed?.shoppingDiff;
     const hasDiff = Boolean(
       diff && (
@@ -319,6 +345,10 @@ ${mealPlanCtx}
 
     if (hasDiff) {
       nextShoppingList = applyShoppingDiffToList(currentShoppingList, diff);
+      shoppingDiffSummary = {
+        remove: Array.isArray(diff.remove) ? diff.remove.map(s => String(s || '').trim()).filter(Boolean) : [],
+        add: Array.isArray(diff.add) ? diff.add.map(i => ({ item: String(i?.item || '').trim(), qty: String(i?.qty || '').trim() })).filter(i => i.item) : []
+      };
     } else if (Array.isArray(parsed?.updateShoppingList) && parsed.updateShoppingList.length > 0) {
       nextShoppingList = parsed.updateShoppingList.map(i => ({
         item: String(i.item || ''),
@@ -370,6 +400,7 @@ ${mealPlanCtx}
       hasMealPatch: hasMealUpdate,
       mealPatchApplied: false,
       hasShoppingPatch: hasShoppingUpdate,
+      shoppingDiffSummary,
       shoppingPatchApplied: false,
       shoppingPatchDeclined: false
     });
