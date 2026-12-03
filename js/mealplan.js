@@ -1,10 +1,13 @@
-// Модуль плана питания: режимы питания, управление карточками приёмов пищи, подбор в пустую карточку, календарь и "Съел"
+// Модуль плана питания: режимы питания, управление карточками приёмов пищи, подбор в пустую карточку, календарь, "Съел" и авто-синхронизация покупок
 
 let mealPlanModalMode = null; // 'survey' | 'custom' | 'view'
 let mealPlanViewTab = 'menu'; // 'menu' | 'shop'
 let mealPlanSelectedDayIdx = 0;
 let mealSwapTarget = null; // { dayIdx, mealIdx, isEmptyFill: boolean }
 let showAddMealSlotBox = false;
+let isSyncingShoppingList = false;
+let shopSyncDebounceTimer = null;
+let shopSyncStatusText = '';
 
 const MEAL_REGIME_TEMPLATES = [
   { id: 'classic3', label: 'Классика (3 приёма)', slots: ['Завтрак', 'Обед', 'Ужин'] },
@@ -94,14 +97,128 @@ function toggleLogPlanMeal(dayIdx, mealIdx) {
   if (typeof renderNutritionTab === 'function') renderNutritionTab();
 }
 
+function mpApplyShoppingDiff(currentList, diff) {
+  let result = Array.isArray(currentList) ? currentList.map(i => ({ ...i })) : [];
+  const removeTerms = Array.isArray(diff?.remove)
+    ? diff.remove.map(s => String(s || '').trim().toLowerCase()).filter(Boolean)
+    : [];
+
+  if (removeTerms.length > 0) {
+    result = result.filter(entry => {
+      const name = String(entry.item || '').trim().toLowerCase();
+      return !removeTerms.some(term => name === term || name.includes(term) || term.includes(name));
+    });
+  }
+
+  const addItems = Array.isArray(diff?.add) ? diff.add : [];
+  addItems.forEach(newItem => {
+    const itemName = String(newItem?.item || '').trim();
+    if (!itemName) return;
+    const lowerNew = itemName.toLowerCase();
+    const existingIdx = result.findIndex(e => String(e.item || '').trim().toLowerCase() === lowerNew);
+    const normalized = {
+      item: itemName,
+      qty: String(newItem?.qty || ''),
+      price: String(newItem?.price || ''),
+      checked: existingIdx >= 0 ? Boolean(result[existingIdx].checked) : false
+    };
+    if (existingIdx >= 0) {
+      result[existingIdx] = normalized;
+    } else {
+      result.push(normalized);
+    }
+  });
+
+  return result;
+}
+
+function scheduleShoppingListSync() {
+  if (!state.mealPlan) return;
+  if (shopSyncDebounceTimer) clearTimeout(shopSyncDebounceTimer);
+  shopSyncStatusText = '⏳ Синхронизирую покупки...';
+  renderMealPlanModal();
+
+  shopSyncDebounceTimer = setTimeout(() => {
+    syncShoppingListWithMenu();
+  }, 1100);
+}
+
+async function syncShoppingListWithMenu() {
+  const mp = state.mealPlan;
+  if (!mp || isSyncingShoppingList) return;
+
+  const allMeals = (mp.days || []).flatMap(d =>
+    (d.meals || []).filter(m => !m.isEmpty && m.name).map(m => `${m.name}${m.grams ? ` (${m.grams})` : ''}`)
+  );
+
+  if (allMeals.length === 0) {
+    mp.shoppingList = [];
+    shopSyncStatusText = '';
+    saveState();
+    renderMealPlanModal();
+    renderMealPlanCard();
+    return;
+  }
+
+  isSyncingShoppingList = true;
+  shopSyncStatusText = '⏳ Обновляю список покупок...';
+  renderMealPlanModal();
+
+  try {
+    const currentShop = mp.shoppingList || [];
+    const parsed = await callAI([
+      {
+        role: 'system',
+        content: `Ты нутрициолог. Пользователь изменил или удалил блюда в своём недельном плане питания.
+Сверь «Текущий список покупок» с актуальным списком всех блюд за неделю и верни ТОЛЬКО дельту изменений в валидном JSON без markdown:
+{"remove":["Точное название продукта из текущего списка, который больше нигде не используется"],"add":[{"item":"Продукт","qty":"обновлённое или новое кол-во","price":"≈ 200 ₽"}]}
+- В "remove" ОБЯЗАТЕЛЬНО добавь продукты, которые исчезли из меню и больше не встречаются ни в одном блюде.
+- В "add" добавь новые продукты или существующие продукты с уменьшенным/увеличенным количеством.
+- Если ничего менять не нужно — верни {"remove":[],"add":[]}.`
+      },
+      {
+        role: 'user',
+        content: `Магазин: ${mp.store || 'любой'}, порции: ${mp.people || 'на 1 чел'}.
+Актуальные блюда за всю неделю: ${JSON.stringify(allMeals)}.
+Текущий список покупок: ${JSON.stringify(currentShop)}.`
+      }
+    ], 0.2, null, { maxTokens: 1500 });
+
+    if (parsed && (Array.isArray(parsed.remove) || Array.isArray(parsed.add))) {
+      mp.shoppingList = mpApplyShoppingDiff(currentShop, parsed);
+      saveState();
+    }
+    shopSyncStatusText = '✓ Покупки синхронизированы';
+    setTimeout(() => {
+      if (shopSyncStatusText === '✓ Покупки синхронизированы') {
+        shopSyncStatusText = '';
+        if (mealPlanModalMode === 'view') renderMealPlanModal();
+      }
+    }, 2500);
+  } catch (err) {
+    shopSyncStatusText = '';
+  } finally {
+    isSyncingShoppingList = false;
+    if (mealPlanModalMode === 'view') renderMealPlanModal();
+    renderMealPlanCard();
+  }
+}
+
 function deleteMealCardFromDay(dayIdx, mealIdx) {
   const dayObj = state.mealPlan?.days?.[dayIdx];
   if (!dayObj || !Array.isArray(dayObj.meals)) return;
+  const removed = dayObj.meals[mealIdx];
+  const wasFilled = Boolean(removed && !removed.isEmpty && removed.name);
+
   dayObj.meals.splice(mealIdx, 1);
   dayObj.totalKcal = dayObj.meals.reduce((s, m) => s + (Number(m.kcal) || 0), 0);
   saveState();
   renderMealPlanModal();
   haptic('light');
+
+  if (wasFilled) {
+    scheduleShoppingListSync();
+  }
 }
 
 function toggleAddMealSlotBox() {
@@ -312,6 +429,8 @@ async function confirmMealSwap() {
     mealSwapTarget = null;
     renderMealPlanModal();
     haptic('success');
+
+    scheduleShoppingListSync();
   } catch (err) {
     if (statusEl) statusEl.textContent = `Ошибка: ${err.message}`;
     if (btn) {
@@ -552,6 +671,12 @@ function renderMealPlanModal() {
           </button>
         </div>
 
+        ${shopSyncStatusText ? `
+          <div class="text-[11px] text-center font-semibold ${shopSyncStatusText.startsWith('✓') ? 'text-emerald-400' : 'text-sky-400'}">
+            ${shopSyncStatusText}
+          </div>
+        ` : ''}
+
         ${mealPlanViewTab === 'menu' ? `
           <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             ${days.map((d, idx) => {
@@ -694,6 +819,10 @@ function renderMealPlanModal() {
               </tbody>
             </table>
           </div>
+          <button onclick="syncShoppingListWithMenu()" ${isSyncingShoppingList ? 'disabled' : ''}
+            class="w-full py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-emerald-400 text-xs font-bold disabled:opacity-50">
+            ${isSyncingShoppingList ? '⏳ Синхронизация...' : '↻ Синхронизировать покупки с меню'}
+          </button>
           <div class="text-[10px] text-zinc-500 text-center px-2">
             Цены рассчитаны ориентировочно — фактический чек зависит от региона, бренда и скидок
           </div>
