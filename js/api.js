@@ -3,8 +3,8 @@ const WORKER_URL = 'https://api.setlab.pro';
 
 // Модели AnyModel для текстовых задач
 const TEXT_MODELS_CHAIN = [
-  'ag/gemini-3-flash',
   'ag/gemini-2.5-flash',
+  'ag/gemini-3-flash',
   'ag/gemini-3.5-flash-lite',
   'cx/gpt-6-luna',
   'am/free'
